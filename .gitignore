@@ -1,0 +1,20 @@
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# Secrets & local environment variables
+.env
+.streamlit/secrets.toml
+
+# Generated database & runtime audio files
+data/farming_app.db
+assets/audio/*_report.mp3
+
+# Test & IDE caches
+.pytest_cache/
+.vscode/
+.idea/

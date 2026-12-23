@@ -1,0 +1,72 @@
+[
+  {
+    "name": "PM-KISAN Samman Nidhi",
+    "aliases": ["pm kisan", "pm-kisan", "pmkisan", "kisan samman nidhi"],
+    "benefit": "Eligible landholding farmer families receive ₹6,000 per year in three equal installments, subject to scheme rules and exclusions.",
+    "eligibility": "Eligible landholding farmer families, subject to the scheme guidelines and exclusion categories.",
+    "url": "https://pmkisan.gov.in/"
+  },
+  {
+    "name": "Pradhan Mantri Fasal Bima Yojana (PMFBY)",
+    "aliases": ["pmfby", "pm fasal bima", "fasal bima", "crop insurance"],
+    "benefit": "Provides crop insurance protection against specified crop losses caused by notified risks such as natural calamities, pests and diseases.",
+    "eligibility": "Farmers growing notified crops in notified areas, according to the applicable PMFBY guidelines.",
+    "url": "https://pmfby.gov.in/"
+  },
+  {
+    "name": "Kisan Credit Card (KCC)",
+    "aliases": ["kcc", "kisan credit card", "credit card for farmers"],
+    "benefit": "Provides timely agricultural credit for cultivation and eligible allied or related farming needs through participating banks.",
+    "eligibility": "Eligible farmers can apply through participating banks and financial institutions under applicable KCC guidelines.",
+    "url": "https://www.myscheme.gov.in/schemes/kcc"
+  },
+  {
+    "name": "PM-KUSUM",
+    "aliases": ["pm kusum", "pm-kusum", "kusum", "solar pump", "solar pumps"],
+    "benefit": "Supports deployment of solar energy systems for agriculture, including solar pumps, under the scheme components and state implementation rules.",
+    "eligibility": "Eligibility and implementation depend on the applicable PM-KUSUM component and state/UT guidelines.",
+    "url": "https://www.myscheme.gov.in/schemes/pm-kusum"
+  },
+  {
+    "name": "Soil Health & Fertility / Soil Health Card",
+    "aliases": ["soil health card", "soil card", "soil health", "soil fertility"],
+    "benefit": "Supports soil testing and soil-health information to help farmers make better nutrient and fertilizer decisions.",
+    "eligibility": "Farmers can access soil testing and soil-health services according to the applicable programme and local implementation.",
+    "url": "https://soilhealth.dac.gov.in/"
+  },
+  {
+    "name": "Agriculture Infrastructure Fund (AIF)",
+    "aliases": ["aif", "agriculture infrastructure fund", "farm infrastructure"],
+    "benefit": "Provides financing support for eligible agriculture infrastructure projects and post-harvest management infrastructure.",
+    "eligibility": "Eligible beneficiaries and projects are covered according to AIF guidelines.",
+    "url": "https://agriinfra.dac.gov.in/"
+  },
+  {
+    "name": "Paramparagat Krishi Vikas Yojana (PKVY)",
+    "aliases": ["pkvy", "paramparagat krishi vikas yojana", "organic farming scheme"],
+    "benefit": "Supports promotion of organic and natural-resource-based farming through eligible clusters and programme activities.",
+    "eligibility": "Farmers participating through eligible clusters and implementation arrangements under the scheme guidelines.",
+    "url": "https://www.myscheme.gov.in/"
+  },
+  {
+    "name": "Per Drop More Crop (PDMC)",
+    "aliases": ["pdmc", "per drop more crop", "micro irrigation", "drip irrigation", "sprinkler"],
+    "benefit": "Promotes efficient use of irrigation water, including micro-irrigation systems such as drip and sprinkler irrigation.",
+    "eligibility": "Eligible farmers can receive support according to applicable component and state implementation guidelines.",
+    "url": "https://www.myscheme.gov.in/"
+  },
+  {
+    "name": "National Mission on Natural Farming (NMNF)",
+    "aliases": ["nmnf", "natural farming", "natural farming mission"],
+    "benefit": "Promotes natural farming practices and supports farmers and clusters adopting the programme approach.",
+    "eligibility": "Eligibility and benefits follow the applicable programme and state implementation guidelines.",
+    "url": "https://www.myscheme.gov.in/"
+  },
+  {
+    "name": "Pradhan Mantri Kisan Maandhan Yojana (PM-KMY)",
+    "aliases": ["pm kmy", "pm-kmy", "kisan maandhan", "kisan pension"],
+    "benefit": "Provides a contributory pension framework for eligible small and marginal farmers subject to scheme conditions.",
+    "eligibility": "Eligible small and marginal farmers meeting the applicable age and scheme conditions.",
+    "url": "https://www.myscheme.gov.in/"
+  }
+]

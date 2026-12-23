@@ -1,0 +1,11 @@
+model,status,cv_f1_macro_mean,cv_f1_macro_std,cv_accuracy_mean,cv_precision_macro_mean,cv_recall_macro_mean,test_accuracy,test_precision_macro,test_recall_macro,test_f1_macro
+Random Forest,evaluated,0.994292,0.004782,0.994318,0.99494,0.994318,0.995455,0.995671,0.995455,0.995452
+HistGradientBoosting,evaluated,0.992052,0.004161,0.992045,0.992565,0.992045,0.988636,0.989939,0.988636,0.988714
+Extra Trees,evaluated,0.991427,0.003633,0.991477,0.991961,0.991477,0.995455,0.995671,0.995455,0.995452
+Gaussian Naive Bayes,evaluated,0.994871,0.004192,0.994886,0.995221,0.994886,0.995455,0.995868,0.995455,0.995443
+SVM (RBF),evaluated,0.978803,0.010624,0.978977,0.982154,0.978977,0.984091,0.98561,0.984091,0.984038
+KNN,evaluated,0.965011,0.012439,0.965341,0.969727,0.965341,0.979545,0.980356,0.979545,0.979283
+Soft Voting (Gaussian Naive Bayes + Random Forest),evaluated,0.994871,0.004192,0.994886,0.995221,0.994886,0.995455,0.995868,0.995455,0.995443
+XGBoost,skipped (xgboost is not installed in the current environment),,,,,,,,,
+LightGBM,skipped (lightgbm is not installed in the current environment),,,,,,,,,
+CatBoost,skipped (catboost is not installed in the current environment),,,,,,,,,
