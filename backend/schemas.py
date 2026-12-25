@@ -18,10 +18,12 @@ class CropRecommendRequest(_TrimmedBaseModel):
     city: str = Field(default="", max_length=120)
     state: str = Field(default="", max_length=120)
     soil_type: str = Field(..., min_length=1, max_length=60)
-    N: float = Field(..., ge=0.0, le=140.0)
-    P: float = Field(..., ge=0.0, le=145.0)
-    K: float = Field(..., ge=0.0, le=205.0)
-    ph: float = Field(..., ge=3.5, le=10.0)
+    season: str = Field(default="", max_length=40)
+    mode: str = Field(default="advanced", max_length=20)
+    N: Optional[float] = Field(default=None, ge=0.0, le=140.0)
+    P: Optional[float] = Field(default=None, ge=0.0, le=145.0)
+    K: Optional[float] = Field(default=None, ge=0.0, le=205.0)
+    ph: Optional[float] = Field(default=None, ge=3.5, le=10.0)
     temperature: Optional[float] = Field(default=None, ge=-10.0, le=60.0)
     humidity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     rainfall: Optional[float] = Field(default=None, ge=0.0, le=500.0)
@@ -33,9 +35,9 @@ class CropRecommendRequest(_TrimmedBaseModel):
         has_manual = all(
             v is not None for v in (self.temperature, self.humidity, self.rainfall)
         )
-        if not self.city and not has_manual:
+        if not self.city and not self.state and not has_manual:
             raise ValueError(
-                "Provide a city name for live weather or all of temperature, humidity, and rainfall."
+                "Provide a city/state or manual temperature, humidity, and rainfall."
             )
         return self
 

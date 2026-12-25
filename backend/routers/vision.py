@@ -10,6 +10,7 @@ from backend.routers.helpers import parse_json_body
 from backend.schemas import VisionAnalyzeRequest
 from backend.services.speech_service import (
     clean_text_for_tts,
+    ensure_no_crop_audio,
     generate_audio,
     get_lang_code,
     translate_text,
@@ -59,9 +60,63 @@ def _handle_vision_analyze(payload: VisionAnalyzeRequest) -> tuple[dict, int]:
             500,
         )
 
+    crop_detected = bool(analysis.get("crop_detected"))
+    confidence = float(analysis.get("confidence", 0.0)) if crop_detected else 0.0
     advice_en = analysis["advice_en"]
-    advice_en_for_tts = clean_text_for_tts(advice_en)
     target_lang = get_lang_code(payload.language)
+
+    if not crop_detected:
+        msg_en = analysis.get("message_en") or advice_en
+        if target_lang != "en":
+            localized_msg, ok = translate_text(msg_en, source="en", target=target_lang)
+            message_out = localized_msg if ok else msg_en
+        else:
+            message_out = msg_en
+
+        try:
+            log_query_history(
+                "vision",
+                query_original or "[camera snapshot scan]",
+                payload.language,
+                "no_crop_detected",
+            )
+        except Exception as exc:
+            logger.warning("Failed to log vision query history: %s", exc)
+
+        audio_filename = None
+        audio_url = None
+        if payload.include_audio:
+            audio_filename = ensure_no_crop_audio(
+                language=payload.language,
+                localized_text=message_out,
+            )
+            if audio_filename:
+                audio_url = f"/api/audio/{audio_filename}"
+
+        # Speak only the short 'No crop detected' neural prompt — never fake percentages or disease advice
+        return (
+            {
+                "success": True,
+                "crop_detected": False,
+                "confidence": 0,
+                "message": message_out,
+                "query_original": query_original,
+                "query_english": query_english,
+                "detected_objects": analysis["detected_objects"],
+                "leaf_health": None,
+                "advice_en": msg_en,
+                "advice_translated": message_out,
+                "audio_filename": audio_filename,
+                "audio_url": audio_url,
+                "language": payload.language,
+                "analysis_source": analysis.get("analysis_source"),
+                "analysis_source_label": analysis.get("analysis_source_label"),
+                "external_provider": analysis["external_provider"],
+            },
+            200,
+        )
+
+    advice_en_for_tts = clean_text_for_tts(advice_en)
     if target_lang != "en":
         advice_translated, ok = translate_text(
             advice_en, source="en", target=target_lang
@@ -87,8 +142,8 @@ def _handle_vision_analyze(payload: VisionAnalyzeRequest) -> tuple[dict, int]:
             audio_url = f"/api/audio/{audio_filename}"
 
     try:
-        condition = (analysis.get("leaf_health") or {}).get("condition", "text_only")
-        summary = f"condition={condition}"
+        condition = (analysis.get("leaf_health") or {}).get("condition", "crop_detected")
+        summary = f"condition={condition}, confidence={confidence}"
         log_query_history(
             "vision",
             query_original or "[camera snapshot scan]",
@@ -101,6 +156,9 @@ def _handle_vision_analyze(payload: VisionAnalyzeRequest) -> tuple[dict, int]:
     return (
         {
             "success": True,
+            "crop_detected": True,
+            "confidence": confidence,
+            "message": advice_translated,
             "query_original": query_original,
             "query_english": query_english,
             "detected_objects": analysis["detected_objects"],
@@ -110,6 +168,8 @@ def _handle_vision_analyze(payload: VisionAnalyzeRequest) -> tuple[dict, int]:
             "audio_filename": audio_filename,
             "audio_url": audio_url,
             "language": payload.language,
+            "analysis_source": analysis.get("analysis_source"),
+            "analysis_source_label": analysis.get("analysis_source_label"),
             "external_provider": analysis["external_provider"],
         },
         200,

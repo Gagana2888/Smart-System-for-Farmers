@@ -4,6 +4,9 @@ from typing import Any, Dict, Optional, Tuple, Union
 import requests
 
 from backend.config import get_openweather_api_key
+from backend.services.city_service import extract_city
+
+DEFAULT_HTTP_TIMEOUT = 3.0
 
 KARNATAKA_COORDINATES = {
     "Bagalkot": (16.1725, 75.6557),
@@ -44,12 +47,16 @@ KARNATAKA_COORDINATES = {
 }
 
 
-def get_coordinates(city: str) -> Tuple[Optional[Tuple[float, float]], Optional[str]]:
+def get_coordinates(
+    city: str,
+    timeout: float = DEFAULT_HTTP_TIMEOUT,
+) -> Tuple[Optional[Tuple[float, float]], Optional[str]]:
     """Look up latitude/longitude from Karnataka presets or OpenWeather Geocoding."""
     cleaned_city = str(city).strip()
+    canonical_city = extract_city(cleaned_city) or cleaned_city
 
     for location, coordinates in KARNATAKA_COORDINATES.items():
-        if location.lower() == cleaned_city.lower():
+        if location.lower() in (cleaned_city.lower(), canonical_city.lower()):
             return coordinates, None
 
     api_key = get_openweather_api_key()
@@ -60,10 +67,10 @@ def get_coordinates(city: str) -> Tuple[Optional[Tuple[float, float]], Optional[
         )
 
     geocode_url = "https://api.openweathermap.org/geo/1.0/direct"
-    params = {"q": f"{cleaned_city},IN", "limit": 1, "appid": api_key}
+    params = {"q": f"{canonical_city},IN", "limit": 1, "appid": api_key}
 
     try:
-        response = requests.get(geocode_url, params=params, timeout=8)
+        response = requests.get(geocode_url, params=params, timeout=min(3.0, float(timeout)))
         if response.status_code != 200:
             return None, f"❌ Location service error (HTTP {response.status_code}): {response.text}"
         geo_data = response.json()
@@ -103,8 +110,11 @@ def generate_farming_advice(
     return "Weather conditions are generally suitable for farming activities."
 
 
-def get_weather(city: str) -> Union[Dict[str, Any], str]:
-    """Fetch current weather for a city and include farming advice."""
+def get_weather(
+    city: str,
+    timeout: float = DEFAULT_HTTP_TIMEOUT,
+) -> Union[Dict[str, Any], str]:
+    """Fetch current weather for a city with strict 3s HTTP timeout and farming advice."""
     if not city:
         return "❌ Please provide a city name."
 
@@ -115,7 +125,8 @@ def get_weather(city: str) -> Union[Dict[str, Any], str]:
             "Please set OPENWEATHER_API_KEY in .env or .streamlit/secrets.toml."
         )
 
-    coordinates, error = get_coordinates(city)
+    capped_timeout = min(3.0, float(timeout))
+    coordinates, error = get_coordinates(city, timeout=capped_timeout)
     if error:
         return error
 
@@ -124,7 +135,7 @@ def get_weather(city: str) -> Union[Dict[str, Any], str]:
     params = {"lat": latitude, "lon": longitude, "appid": api_key, "units": "metric"}
 
     try:
-        response = requests.get(weather_url, params=params, timeout=8)
+        response = requests.get(weather_url, params=params, timeout=capped_timeout)
         if response.status_code != 200:
             if response.status_code == 401:
                 return "❌ Invalid OpenWeather API key. Please check your configuration."

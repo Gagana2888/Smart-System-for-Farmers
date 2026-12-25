@@ -21,6 +21,8 @@ def _handle_crop_recommend(payload: CropRecommendRequest) -> tuple[dict, int]:
             city=payload.city.strip(),
             state=payload.state.strip(),
             soil_type=payload.soil_type,
+            season=payload.season,
+            mode=payload.mode,
             N=payload.N,
             P=payload.P,
             K=payload.K,
@@ -85,16 +87,16 @@ def _handle_crop_recommend(payload: CropRecommendRequest) -> tuple[dict, int]:
     except Exception as exc:
         logger.warning("Failed to log crop query history: %s", exc)
 
-    return (
-        StandardResponse(
-            success=True,
-            message=display_text,
-            data=result,
-            audio_filename=audio_filename,
-            audio_url=audio_url,
-        ).model_dump(),
-        200,
-    )
+    response_body = StandardResponse(
+        success=True,
+        message=display_text,
+        data=result,
+        audio_filename=audio_filename,
+        audio_url=audio_url,
+    ).model_dump()
+    response_body["top_crops"] = result["top_crops"]
+    response_body["weather_note"] = result.get("weather_note", "")
+    return (response_body, 200)
 
 
 async def recommend_crop_endpoint(request: Request) -> JSONResponse:

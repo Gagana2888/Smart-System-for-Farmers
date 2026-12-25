@@ -16,19 +16,23 @@ async function requestJson(path, options = {}, timeoutMs = 12000) {
       return { success: true, empty: true };
     }
 
+    const rawText = await response.text();
     let data = null;
     try {
-      data = await response.json();
+      data = rawText ? JSON.parse(rawText) : {};
     } catch {
+      const snippet = rawText.trim().slice(0, 200);
       return {
         success: false,
-        message: `Backend returned HTTP ${response.status} (non-JSON response).`,
+        message: snippet
+          ? `Backend returned HTTP ${response.status}: ${snippet}`
+          : `Backend returned HTTP ${response.status} (non-JSON response).`,
       };
     }
 
     if (!response.ok) {
       let detail =
-        data?.detail || data?.message || `HTTP ${response.status}`;
+        data?.detail || data?.error || data?.message || `HTTP ${response.status}`;
       if (Array.isArray(data?.errors) && data.errors.length > 0) {
         detail = `${detail} (${data.errors[0]})`;
       }
@@ -41,7 +45,8 @@ async function requestJson(path, options = {}, timeoutMs = 12000) {
       return {
         success: false,
         timeout: true,
-        message: "Request timed out. Please try again.",
+        message:
+          "Request timed out. Please confirm the backend server is running on port 8000 and try again.",
       };
     }
     return {
@@ -68,10 +73,14 @@ export function queryWeather(query, language) {
 }
 
 export function recommendCrop(payload) {
-  return requestJson("/api/crop/recommend", {
-    method: "POST",
-    body: JSON.stringify({ ...payload, include_audio: true }),
-  });
+  return requestJson(
+    "/api/crop/recommend",
+    {
+      method: "POST",
+      body: JSON.stringify({ ...payload, include_audio: false }),
+    },
+    15000
+  );
 }
 
 export function listSchemes(language) {
@@ -116,6 +125,26 @@ export function getKioskWelcomeAudio(language) {
   return requestJson(
     `/api/kiosk/welcome-audio?${params.toString()}`,
     { method: "POST" },
+    6000
+  );
+}
+
+export function getCameraGreetingAudio(language) {
+  const params = new URLSearchParams({ language });
+  return requestJson(
+    `/api/kiosk/greeting-audio?${params.toString()}`,
+    { method: "POST" },
+    15000
+  );
+}
+
+export function detectKioskPerson(image_base64) {
+  return requestJson(
+    "/api/kiosk/detect-frame",
+    {
+      method: "POST",
+      body: JSON.stringify({ image_base64, query: "", include_audio: false }),
+    },
     6000
   );
 }

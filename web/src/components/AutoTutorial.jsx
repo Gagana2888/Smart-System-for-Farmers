@@ -1,25 +1,22 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Camera, Compass, Globe, Mic, Sparkles, X } from "lucide-react";
 
 const STEP_ICONS = [Globe, Compass, Mic, Camera];
 
 export default function AutoTutorial({ t, onClose }) {
   const [stepIndex, setStepIndex] = useState(0);
-  const navigate = useNavigate();
   const steps = t.autoTutorial.steps;
   const step = steps[stepIndex] || steps[0];
   const Icon = STEP_ICONS[stepIndex] || Globe;
   const isLast = stepIndex === steps.length - 1;
 
-  const markSeenAndClose = (enterSystem = false) => {
+  const markSeenAndClose = () => {
     try {
-      localStorage.setItem("ssf_tutorial_seen", "1");
+      localStorage.setItem("ssf_system_tutorial_seen", "1");
     } catch {
       // ignore storage restrictions
     }
     onClose();
-    if (enterSystem) navigate("/system");
   };
 
   return (
@@ -39,7 +36,7 @@ export default function AutoTutorial({ t, onClose }) {
             type="button"
             className="tutorial-close-btn"
             aria-label={t.autoTutorial.closeAria}
-            onClick={() => markSeenAndClose(false)}
+            onClick={() => markSeenAndClose()}
           >
             <X size={18} />
           </button>
@@ -68,7 +65,7 @@ export default function AutoTutorial({ t, onClose }) {
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => markSeenAndClose(false)}
+            onClick={() => markSeenAndClose()}
           >
             {t.autoTutorial.skip}
           </button>
@@ -76,7 +73,7 @@ export default function AutoTutorial({ t, onClose }) {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => markSeenAndClose(true)}
+              onClick={() => markSeenAndClose()}
             >
               {t.autoTutorial.finish}
             </button>

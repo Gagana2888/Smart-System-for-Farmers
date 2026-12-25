@@ -11,9 +11,11 @@ from starlette.testclient import TestClient
 
 import database.db as db_module
 from backend.main import app
+import backend.services.vision_service as vision_service
 from backend.services.crop_service import recommend_crop
 from backend.services.speech_service import (
     clean_text_for_tts,
+    get_edge_voice,
     get_lang_code,
     needs_translation_to_english,
 )
@@ -124,6 +126,24 @@ class TestCropAndAPI(unittest.TestCase):
         for label, code in expected.items():
             self.assertEqual(get_lang_code(label), code)
 
+    def test_edge_tts_neural_voice_mappings(self):
+        expected_voices = {
+            "ಕನ್ನಡ": "kn-IN-GaganNeural",
+            "English": "en-IN-PrabhatNeural",
+            "हिन्दी": "hi-IN-MadhurNeural",
+            "తెలుగు": "te-IN-MohanNeural",
+            "தமிழ்": "ta-IN-ValluvarNeural",
+            "मराठी": "mr-IN-ManoharNeural",
+            "বাংলা": "bn-IN-BashkarNeural",
+            "ગુજરાતી": "gu-IN-NiranjanNeural",
+            "മലയാളം": "ml-IN-MidhunNeural",
+            "اردو": "ur-IN-SalmanNeural",
+        }
+        for label, voice in expected_voices.items():
+            self.assertEqual(get_edge_voice(label), voice)
+        # Unmapped regional language returns None so fallback logic engages cleanly
+        self.assertIsNone(get_edge_voice("ਪੰਜਾਬੀ"))
+
     def test_api_health_schemes_advisory_cors_and_validation(self):
         with TestClient(app) as client:
             health = client.get("/health", headers={"Origin": "http://localhost:3000"})
@@ -190,7 +210,28 @@ class TestCropAndAPI(unittest.TestCase):
             self.assertFalse(weather.json()["success"])
             self.assertEqual(weather.json()["message"], "city_not_detected")
 
-            # Manual climate values + state on /api/crop/recommend work without OpenWeather key
+            # Basic Mode on /api/crop/recommend works without N/P/K/pH or OpenWeather key
+            crop_basic = client.post(
+                "/api/crop/recommend",
+                json={
+                    "city": "Bengaluru",
+                    "state": "Karnataka",
+                    "soil_type": "Red Soil",
+                    "season": "Kharif",
+                    "mode": "basic",
+                    "language": "English",
+                    "include_audio": False,
+                },
+            )
+            self.assertEqual(crop_basic.status_code, 200)
+            b_data = crop_basic.json()
+            self.assertTrue(b_data["success"])
+            self.assertEqual(len(b_data["data"]["top_crops"]), 3)
+            self.assertIn("ideal_season", b_data["data"]["top_crops"][0])
+            self.assertIn("water_requirement", b_data["data"]["top_crops"][0])
+            self.assertIn("yield_guidance", b_data["data"]["top_crops"][0])
+
+            # Manual climate values + state on /api/crop/recommend (Advanced Mode)
             crop_manual = client.post(
                 "/api/crop/recommend",
                 json={
@@ -226,13 +267,24 @@ class TestCropAndAPI(unittest.TestCase):
             self.assertNotEqual(bare_city.json().get("message"), "not_weather_query")
             self.assertNotEqual(bare_city.json().get("message"), "city_not_detected")
 
-            # Kiosk status & stop endpoints work cleanly without grabbing webcam
+            # Kiosk status & stop endpoints work cleanly
             kiosk_st = client.get("/api/kiosk/status")
             self.assertEqual(kiosk_st.status_code, 200)
             self.assertIn("running", kiosk_st.json())
-            kiosk_stop = client.post("/api/kiosk/stop")
-            self.assertEqual(kiosk_stop.status_code, 200)
-            self.assertFalse(kiosk_stop.json()["running"])
+            self.assertIn("person_detected", kiosk_st.json())
+            self.assertIn("crop_detected", kiosk_st.json())
+            self.assertIn("should_greet", kiosk_st.json())
+
+            with patch(
+                "backend.routers.kiosk.ensure_camera_greeting_audio",
+                return_value="camera_greet_kn.mp3",
+            ):
+                greet_res = client.post(
+                    "/api/kiosk/greeting-audio",
+                    params={"language": "ಕನ್ನಡ"},
+                )
+                self.assertEqual(greet_res.status_code, 200)
+                self.assertEqual(greet_res.json()["audio_url"], "/api/audio/camera_greet_kn.mp3")
 
             # Security response headers present on API responses
             self.assertEqual(health.headers.get("x-content-type-options"), "nosniff")
@@ -242,11 +294,24 @@ class TestCropAndAPI(unittest.TestCase):
                 "strict-origin-when-cross-origin",
             )
 
-            # POST /api/vision/analyze with synthetic green leaf image
+            # POST /api/vision/analyze and POST /api/kiosk/detect-frame with synthetic green leaf image
             leaf_img = np.full((120, 120, 3), (45, 165, 55), dtype=np.uint8)
             ok, buf = cv2.imencode(".jpg", leaf_img)
             self.assertTrue(ok)
             b64_leaf = base64.b64encode(buf.tobytes()).decode("ascii")
+
+            kiosk_det = client.post(
+                "/api/kiosk/detect-frame",
+                json={"image_base64": f"data:image/jpeg;base64,{b64_leaf}", "include_audio": False},
+            )
+            self.assertEqual(kiosk_det.status_code, 200)
+            self.assertIn("person_detected", kiosk_det.json())
+            self.assertIn("crop_detected", kiosk_det.json())
+            self.assertIn("should_greet", kiosk_det.json())
+
+            kiosk_stop = client.post("/api/kiosk/stop")
+            self.assertEqual(kiosk_stop.status_code, 200)
+            self.assertFalse(kiosk_stop.json()["running"])
 
             vision_ok = client.post(
                 "/api/vision/analyze",
@@ -260,9 +325,73 @@ class TestCropAndAPI(unittest.TestCase):
             self.assertEqual(vision_ok.status_code, 200)
             vdata = vision_ok.json()
             self.assertTrue(vdata["success"])
+            self.assertTrue(vdata["crop_detected"])
+            self.assertGreater(vdata["confidence"], 0)
+            self.assertIn("analysis_source_label", vdata)
             self.assertGreater(vdata["leaf_health"]["healthy_green_pct"], 50.0)
             self.assertIn("advice_translated", vdata)
             self.assertEqual(vdata["language"], "English")
+
+            # Strict false-positive gate: blank wall / dark / brown / skin frames return crop_detected=False, confidence=0
+            with patch(
+                "backend.routers.vision.ensure_no_crop_audio",
+                return_value="camera_no_crop_en.mp3",
+            ):
+                for bg_bgr in ((240, 240, 240), (65, 110, 175), (95, 138, 198), (35, 35, 35)):
+                    non_crop_img = np.full((120, 120, 3), bg_bgr, dtype=np.uint8)
+                    ok_nc, buf_nc = cv2.imencode(".jpg", non_crop_img)
+                    self.assertTrue(ok_nc)
+                    b64_nc = base64.b64encode(buf_nc.tobytes()).decode("ascii")
+                    res_nc = client.post(
+                        "/api/vision/analyze",
+                        json={
+                            "image_base64": f"data:image/jpeg;base64,{b64_nc}",
+                            "query": "What is wrong with my crop?",
+                            "language": "English",
+                            "include_audio": True,
+                        },
+                    )
+                    self.assertEqual(res_nc.status_code, 200)
+                    nc_data = res_nc.json()
+                    self.assertFalse(nc_data["crop_detected"])
+                    self.assertEqual(nc_data["confidence"], 0)
+                    self.assertIsNone(nc_data["leaf_health"])
+                    self.assertEqual(nc_data["audio_url"], "/api/audio/camera_no_crop_en.mp3")
+                    self.assertIn("No crop detected", nc_data["message"])
+
+            # YOLO person box masking prevents a person wearing green from triggering crop detection
+            class _FakeBox:
+                cls = [0]
+                conf = [0.89]
+                xyxy = [[0, 0, 120, 120]]
+
+            class _FakeResult:
+                names = {0: "person"}
+                boxes = [_FakeBox()]
+
+            with patch.object(
+                vision_service,
+                "_get_analysis_model",
+                return_value=lambda _img, verbose=False: [_FakeResult()],
+            ), patch(
+                "backend.routers.vision.ensure_no_crop_audio",
+                return_value="camera_no_crop_en.mp3",
+            ):
+                res_person = client.post(
+                    "/api/vision/analyze",
+                    json={
+                        "image_base64": f"data:image/jpeg;base64,{b64_leaf}",
+                        "query": "Analyze this",
+                        "language": "English",
+                        "include_audio": True,
+                    },
+                )
+                self.assertEqual(res_person.status_code, 200)
+                pdata = res_person.json()
+                self.assertFalse(pdata["crop_detected"])
+                self.assertEqual(pdata["confidence"], 0)
+                self.assertEqual(pdata["audio_url"], "/api/audio/camera_no_crop_en.mp3")
+                self.assertTrue(any("person" in obj for obj in pdata["detected_objects"]))
 
             # Vision validation: empty payload -> 422, corrupt base64 -> 400
             vision_empty = client.post(

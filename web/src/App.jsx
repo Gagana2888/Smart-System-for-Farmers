@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import AutoTutorial from "./components/AutoTutorial";
 import LoadingScreen from "./components/LoadingScreen";
 import Navbar from "./components/Navbar";
 import { getTranslations } from "./i18n/translations";
@@ -30,7 +29,6 @@ export default function App() {
   );
   const [showSplash, setShowSplash] = useState(true);
   const [routeLoading, setRouteLoading] = useState(false);
-  const [showTutorial, setShowTutorial] = useState(false);
 
   const t = getTranslations(language);
 
@@ -59,13 +57,6 @@ export default function App() {
   useEffect(() => {
     const id = setTimeout(() => {
       setShowSplash(false);
-      try {
-        if (!localStorage.getItem("ssf_tutorial_seen")) {
-          setShowTutorial(true);
-        }
-      } catch {
-        // ignore storage restrictions
-      }
     }, 500);
     return () => clearTimeout(id);
   }, []);
@@ -93,10 +84,6 @@ export default function App() {
         t={t}
         minimal={isLanding}
       />
-
-      {showTutorial && (
-        <AutoTutorial t={t} onClose={() => setShowTutorial(false)} />
-      )}
 
       <main className={isLanding ? "landing-main" : "main-content"}>
         <Routes>
