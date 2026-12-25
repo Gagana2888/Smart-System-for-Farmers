@@ -1,25 +1,17 @@
 @import "./styles.css";
 
-/* Global Enhanced Custom Scrollbar (WebKit + Firefox) */
+/* Sleek Global Agricultural Scrollbar (8px rounded emerald thumb, subtle dark-green track) */
 :root {
-  --scroll-track: #e6f0e9;
-  --scroll-thumb-start: #22c55e;
-  --scroll-thumb-end: #14532d;
-  --scroll-thumb-hover-start: #16a34a;
-  --scroll-thumb-hover-end: #0d3b1f;
-}
-
-[data-theme="dark"] {
   --scroll-track: #0b1c12;
-  --scroll-thumb-start: #22c55e;
-  --scroll-thumb-end: #15803d;
-  --scroll-thumb-hover-start: #4ade80;
-  --scroll-thumb-hover-end: #16a34a;
+  --scroll-thumb-start: #10b981;
+  --scroll-thumb-end: #059669;
+  --scroll-thumb-hover-start: #34d399;
+  --scroll-thumb-hover-end: #10b981;
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #16a34a var(--scroll-track);
+  scrollbar-color: #10b981 var(--scroll-track);
 }
 
 ::-webkit-scrollbar {
@@ -29,7 +21,6 @@
 
 ::-webkit-scrollbar-track {
   background: var(--scroll-track);
-  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -39,7 +30,6 @@
     var(--scroll-thumb-end) 100%
   );
   border-radius: 999px;
-  border: 1px solid transparent;
   transition: background 0.2s ease;
 }
 
@@ -49,4 +39,97 @@
     var(--scroll-thumb-hover-start) 0%,
     var(--scroll-thumb-hover-end) 100%
   );
+}
+
+/* Landing Page 4-Stage Scroll & Solid High-Contrast Side Cards */
+.scroll-landing {
+  min-height: 500vh;
+}
+
+.story-beat {
+  min-height: 125vh;
+}
+
+.glass-panel {
+  max-width: 420px;
+  width: 100%;
+  background: rgba(10, 22, 14, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+  padding: 2rem;
+  color: #d1fae5;
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.44);
+}
+
+.glass-title,
+.glass-panel h2 {
+  color: #f9fafb;
+}
+
+.glass-eyebrow,
+.scroll-cue-pill {
+  color: #d1fae5;
+}
+
+[data-theme="light"] .glass-panel {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+  box-shadow: 0 22px 48px rgba(15, 23, 42, 0.18);
+}
+
+[data-theme="light"] .glass-title,
+[data-theme="light"] .glass-panel h2,
+[data-theme="light"] .glass-panel p,
+[data-theme="light"] .glass-desc {
+  color: #0f172a;
+}
+
+[data-theme="light"] .glass-eyebrow {
+  color: #14532d;
+}
+
+[data-theme="light"] .navbar-glass {
+  background-color: rgba(255, 255, 255, 0.96);
+}
+
+.landing-minimal-footer {
+  background: rgba(10, 22, 14, 0.95);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+[data-theme="light"] .landing-minimal-footer {
+  background: rgba(255, 255, 255, 0.95);
+  color: #0f172a;
+}
+
+.legal-content,
+.faq-item {
+  background-color: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+[data-theme="dark"] .legal-content,
+[data-theme="dark"] .faq-item {
+  background-color: rgba(10, 22, 14, 0.94);
+}
+
+@media (max-width: 768px) {
+  .story-beat {
+    justify-content: flex-end;
+    align-items: center;
+    padding: 4.5rem 0 2.25rem;
+  }
+  .story-left,
+  .story-right {
+    align-items: center;
+  }
+  .glass-panel {
+    max-width: 420px;
+    padding: 1.45rem 1.4rem;
+  }
 }

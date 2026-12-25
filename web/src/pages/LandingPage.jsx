@@ -1,46 +1,61 @@
 import React, { Suspense, lazy, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
+import {
+  motion,
+  useMotionValueEvent,
+  useScroll,
+  useTransform,
+} from "framer-motion";
 import {
   ArrowRight,
-  Camera,
   ChevronDown,
   CloudRain,
-  Mic,
-  Sprout,
+  Sun,
+  Wheat,
 } from "lucide-react";
 
 const FarmScene3D = lazy(() => import("../components/FarmScene3D"));
 
-const panelMotion = {
-  initial: { opacity: 0, y: 36 },
+const cardMotion = {
+  initial: { opacity: 0, y: 28 },
   whileInView: { opacity: 1, y: 0 },
-  viewport: { once: true, amount: 0.3 },
-  transition: { duration: 0.65, ease: "easeOut" },
+  viewport: { once: true, amount: 0.35 },
+  transition: { duration: 0.6, ease: "easeOut" },
 };
 
-export default function LandingPage({ t, theme }) {
+export default function LandingPage({ t }) {
+  const containerRef = useRef(null);
   const scrollProgressRef = useRef(0);
 
+  const { scrollYProgress } = useScroll({
+    target: containerRef,
+    offset: ["start start", "end end"],
+  });
+
+  const progressScaleX = useTransform(scrollYProgress, [0, 1], [0.02, 1]);
+  const scrollCueOpacity = useTransform(scrollYProgress, [0, 0.1], [1, 0]);
+
   useEffect(() => {
-    const updateScroll = () => {
-      const maxScroll = Math.max(
-        1,
-        document.documentElement.scrollHeight - window.innerHeight
-      );
-      scrollProgressRef.current = window.scrollY / maxScroll;
-    };
-    updateScroll();
-    window.addEventListener("scroll", updateScroll, { passive: true });
-    return () => window.removeEventListener("scroll", updateScroll);
-  }, []);
+    scrollProgressRef.current = scrollYProgress.get();
+  }, [scrollYProgress]);
+
+  useMotionValueEvent(scrollYProgress, "change", (latest) => {
+    scrollProgressRef.current = latest;
+  });
 
   return (
-    <div className="scroll-landing">
+    <div ref={containerRef} className="scroll-landing">
+      {/* Slim 3px scroll progress bar along top edge */}
+      <motion.div
+        className="top-scroll-progress"
+        style={{ scaleX: progressScaleX }}
+        aria-hidden="true"
+      />
+
       <Suspense
         fallback={
           <div
-            className={`farm-3d-fallback ${theme === "light" ? "fallback-day" : ""}`}
+            className="farm-3d-fallback fallback-day"
             aria-label={t.common.loading}
           >
             <div className="fallback-sun" />
@@ -50,90 +65,70 @@ export default function LandingPage({ t, theme }) {
           </div>
         }
       >
-        <FarmScene3D scrollProgressRef={scrollProgressRef} theme={theme} />
+        <FarmScene3D scrollProgressRef={scrollProgressRef} />
       </Suspense>
 
       <div className="landing-vignette" aria-hidden="true" />
 
       <div className="landing-story">
-        {/* Hero */}
-        <section className="story-beat story-hero">
+        {/* Stage 1 (scroll 0.0–0.25): Tight close-up on dry cracked land & small sprout */}
+        <section className="story-beat story-left">
           <motion.div
-            className="glass-panel glass-hero"
-            initial={{ opacity: 0, y: 24 }}
+            className="glass-panel"
+            initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.75, ease: "easeOut" }}
+            transition={{ duration: 0.7, ease: "easeOut" }}
           >
             <span className="glass-eyebrow">{t.landing.eyebrow}</span>
             <h1 className="glass-title">{t.brand}</h1>
             <p className="glass-desc">{t.landing.tagline}</p>
-            <div className="hero-actions" style={{ justifyContent: "center" }}>
-              <Link to="/system" className="btn btn-light btn-lg">
-                {t.landing.enterSystem} <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-            </div>
-          </motion.div>
 
-          <div className="scroll-cue" aria-hidden="true">
-            <span>{t.landing.scrollCue}</span>
-            <ChevronDown size={20} />
-          </div>
-        </section>
-
-        {/* Scroll Beat 1 */}
-        <section className="story-beat story-left">
-          <motion.div className="glass-panel" {...panelMotion}>
-            <div className="glass-icon">
-              <Sprout size={26} aria-hidden="true" />
-            </div>
-            <span className="glass-eyebrow">{t.landing.beat1Eyebrow}</span>
-            <h2>{t.landing.beat1Title}</h2>
-            <p>{t.landing.beat1Desc}</p>
-          </motion.div>
-        </section>
-
-        {/* Scroll Beat 2 */}
-        <section className="story-beat story-right">
-          <motion.div className="glass-panel" {...panelMotion}>
-            <div className="glass-icon">
-              <CloudRain size={26} aria-hidden="true" />
-            </div>
-            <span className="glass-eyebrow">{t.landing.beat2Eyebrow}</span>
-            <h2>{t.landing.beat2Title}</h2>
-            <p>{t.landing.beat2Desc}</p>
-          </motion.div>
-        </section>
-
-        {/* Scroll Beat 3 */}
-        <section className="story-beat story-left">
-          <motion.div className="glass-panel" {...panelMotion}>
-            <div className="glass-icon-row">
-              <div className="glass-icon">
-                <Camera size={24} aria-hidden="true" />
-              </div>
-              <div className="glass-icon">
-                <Mic size={24} aria-hidden="true" />
-              </div>
-            </div>
-            <span className="glass-eyebrow">{t.landing.beat3Eyebrow}</span>
-            <h2>{t.landing.beat3Title}</h2>
-            <p>{t.landing.beat3Desc}</p>
-          </motion.div>
-        </section>
-
-        {/* Final CTA */}
-        <section className="story-beat story-center">
-          <motion.div className="glass-panel glass-hero" {...panelMotion}>
-            <span className="glass-eyebrow">{t.landing.finalEyebrow}</span>
-            <h2
-              className="glass-title"
-              style={{ fontSize: "clamp(1.7rem, 3.4vw, 2.5rem)" }}
+            <motion.div
+              className="scroll-cue-pill"
+              style={{ opacity: scrollCueOpacity }}
+              aria-hidden="true"
             >
-              {t.landing.finalTitle}
-            </h2>
-            <p className="glass-desc">{t.landing.finalDesc}</p>
-            <div className="hero-actions" style={{ justifyContent: "center" }}>
-              <Link to="/system" className="btn btn-light btn-lg">
+              <span>{t.landing.scrollCue}</span>
+              <ChevronDown size={17} />
+            </motion.div>
+          </motion.div>
+        </section>
+
+        {/* Stage 2 (scroll 0.25–0.55): Clearly visible falling rain & darkening moist soil */}
+        <section className="story-beat story-right">
+          <motion.div className="glass-panel" {...cardMotion}>
+            <div className="glass-icon">
+              <CloudRain size={24} aria-hidden="true" />
+            </div>
+            <span className="glass-eyebrow">{t.landing.stage2Eyebrow}</span>
+            <h2>{t.landing.stage2Title}</h2>
+            <p>{t.landing.stage2Desc}</p>
+          </motion.div>
+        </section>
+
+        {/* Stage 3 (scroll 0.55–0.85): Rain clears, warm sun & zoom-out across spreading crops */}
+        <section className="story-beat story-left">
+          <motion.div className="glass-panel" {...cardMotion}>
+            <div className="glass-icon">
+              <Sun size={24} aria-hidden="true" />
+            </div>
+            <span className="glass-eyebrow">{t.landing.stage3Eyebrow}</span>
+            <h2>{t.landing.stage3Title}</h2>
+            <p>{t.landing.stage3Desc}</p>
+          </motion.div>
+        </section>
+
+        {/* Stage 4 (scroll 0.85–1.0): Full panoramic lush farmland + Enter Smart System */}
+        <section className="story-beat story-right">
+          <motion.div className="glass-panel" {...cardMotion}>
+            <div className="glass-icon">
+              <Wheat size={24} aria-hidden="true" />
+            </div>
+            <span className="glass-eyebrow">{t.landing.finalEyebrow}</span>
+            <h2>{t.landing.finalTitle}</h2>
+            <p>{t.landing.finalDesc}</p>
+            <div className="hero-actions">
+              <Link to="/system" className="btn btn-landing-cta btn-lg">
                 {t.landing.enterSystem} <ArrowRight size={18} aria-hidden="true" />
               </Link>
             </div>
@@ -141,7 +136,7 @@ export default function LandingPage({ t, theme }) {
         </section>
       </div>
 
-      {/* Subtle single-line lightweight legal footer only on Landing Page */}
+      {/* Minimal single-line frosted legal footer ONLY on Landing Page */}
       <footer className="landing-minimal-footer">
         <Link to="/privacy">{t.footer.privacy}</Link>
         <span aria-hidden="true">·</span>
