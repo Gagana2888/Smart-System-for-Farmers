@@ -24,25 +24,27 @@ export default function Navbar({
         </Link>
 
         <div className="nav-controls" style={{ marginLeft: "auto" }}>
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            onClick={onThemeToggle}
-            aria-label={isDark ? t.theme.switchToLight : t.theme.switchToDark}
-            title={isDark ? t.theme.switchToLight : t.theme.switchToDark}
-          >
-            {isDark ? (
-              <>
-                <Sun size={16} aria-hidden="true" />
-                <span>{t.theme.dayLabel}</span>
-              </>
-            ) : (
-              <>
-                <Moon size={16} aria-hidden="true" />
-                <span>{t.theme.nightLabel}</span>
-              </>
-            )}
-          </button>
+          {!minimal && (
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={onThemeToggle}
+              aria-label={isDark ? t.theme.switchToLight : t.theme.switchToDark}
+              title={isDark ? t.theme.switchToLight : t.theme.switchToDark}
+            >
+              {isDark ? (
+                <>
+                  <Sun size={16} aria-hidden="true" />
+                  <span>{t.theme.dayLabel}</span>
+                </>
+              ) : (
+                <>
+                  <Moon size={16} aria-hidden="true" />
+                  <span>{t.theme.nightLabel}</span>
+                </>
+              )}
+            </button>
+          )}
 
           <select
             className="lang-select"
