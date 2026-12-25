@@ -1,5 +1,6 @@
 """Seeds the SQLite schemes table from data/schemes.json."""
 
+from contextlib import closing
 import json
 from pathlib import Path
 from typing import Optional
@@ -17,27 +18,27 @@ def seed_schemes_if_empty(
     if not source.exists():
         return 0
 
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn:
         count = conn.execute("SELECT COUNT(*) FROM schemes").fetchone()[0]
         if count > 0:
             return 0
 
         schemes = json.loads(source.read_text(encoding="utf-8"))
-        for scheme in schemes:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO schemes (name, aliases_json, benefit, eligibility, url)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (
-                    scheme["name"],
-                    json.dumps(scheme.get("aliases", [])),
-                    scheme["benefit"],
-                    scheme["eligibility"],
-                    scheme["url"],
-                ),
-            )
-        conn.commit()
+        with conn:
+            for scheme in schemes:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO schemes (name, aliases_json, benefit, eligibility, url)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        scheme["name"],
+                        json.dumps(scheme.get("aliases", [])),
+                        scheme["benefit"],
+                        scheme["eligibility"],
+                        scheme["url"],
+                    ),
+                )
         return len(schemes)
 
 

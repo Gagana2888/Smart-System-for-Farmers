@@ -63,7 +63,7 @@ def get_coordinates(city: str) -> Tuple[Optional[Tuple[float, float]], Optional[
     params = {"q": f"{cleaned_city},IN", "limit": 1, "appid": api_key}
 
     try:
-        response = requests.get(geocode_url, params=params, timeout=15)
+        response = requests.get(geocode_url, params=params, timeout=8)
         if response.status_code != 200:
             return None, f"❌ Location service error (HTTP {response.status_code}): {response.text}"
         geo_data = response.json()
@@ -124,7 +124,7 @@ def get_weather(city: str) -> Union[Dict[str, Any], str]:
     params = {"lat": latitude, "lon": longitude, "appid": api_key, "units": "metric"}
 
     try:
-        response = requests.get(weather_url, params=params, timeout=15)
+        response = requests.get(weather_url, params=params, timeout=8)
         if response.status_code != 200:
             if response.status_code == 401:
                 return "❌ Invalid OpenWeather API key. Please check your configuration."

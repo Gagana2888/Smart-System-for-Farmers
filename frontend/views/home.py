@@ -1,9 +1,14 @@
 """Home landing page view."""
 
+import html
 import streamlit as st
 
 from frontend.components.kiosk_widget import render_kiosk_widget
 from frontend.translations import TEXT
+
+
+def _go_menu() -> None:
+    st.session_state.page = "menu"
 
 
 def render_home(language: str) -> None:
@@ -13,9 +18,9 @@ def render_home(language: str) -> None:
         f"""
         <div class="hero">
             <div class="hero-content">
-                <div class="hero-label">{t["hero_label"]}</div>
+                <div class="hero-label">{html.escape(t["hero_label"])}</div>
                 <div class="hero-title">{t["hero_title"]}</div>
-                <div class="hero-text">{t["hero_text"]}</div>
+                <div class="hero-text">{html.escape(t["hero_text"])}</div>
             </div>
         </div>
         """,
@@ -23,7 +28,7 @@ def render_home(language: str) -> None:
     )
 
     st.markdown(
-        f'<div class="section-title">{t["section_title"]}</div>',
+        f'<div class="section-title">{html.escape(t["section_title"])}</div>',
         unsafe_allow_html=True,
     )
 
@@ -34,8 +39,8 @@ def render_home(language: str) -> None:
                 f"""
                 <div class="service-card">
                     <div class="card-icon">{icon}</div>
-                    <div class="card-title">{title}</div>
-                    <div class="card-text">{desc}</div>
+                    <div class="card-title">{html.escape(title)}</div>
+                    <div class="card-text">{html.escape(desc)}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -43,8 +48,14 @@ def render_home(language: str) -> None:
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    render_kiosk_widget(language)
+    cta_col, _spacer = st.columns([1.6, 4.4])
+    with cta_col:
+        st.button(
+            t["explore_btn"],
+            key="home_explore_btn",
+            type="primary",
+            use_container_width=True,
+            on_click=_go_menu,
+        )
 
-    if st.button(t["explore_btn"]):
-        st.session_state.page = "menu"
-        st.rerun()
+    render_kiosk_widget(language)

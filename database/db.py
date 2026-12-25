@@ -1,5 +1,6 @@
 """SQLite database initialization and helper queries."""
 
+from contextlib import closing
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -20,37 +21,37 @@ def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:
 
 def init_db(db_path: Optional[Path] = None) -> None:
     """Create application tables if they do not already exist."""
-    with get_connection(db_path) as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS schemes (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL UNIQUE,
-                aliases_json TEXT NOT NULL,
-                benefit TEXT NOT NULL,
-                eligibility TEXT NOT NULL,
-                url TEXT NOT NULL
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS schemes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE,
+                    aliases_json TEXT NOT NULL,
+                    benefit TEXT NOT NULL,
+                    eligibility TEXT NOT NULL,
+                    url TEXT NOT NULL
+                )
+                """
             )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS query_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                service TEXT NOT NULL,
-                query_text TEXT NOT NULL,
-                language TEXT NOT NULL,
-                result_summary TEXT NOT NULL,
-                created_at TEXT NOT NULL
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS query_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    service TEXT NOT NULL,
+                    query_text TEXT NOT NULL,
+                    language TEXT NOT NULL,
+                    result_summary TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
             )
-            """
-        )
-        conn.commit()
 
 
 def get_all_schemes_from_db(db_path: Optional[Path] = None) -> List[Dict[str, Any]]:
     """Return all schemes stored in SQLite."""
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn:
         rows = conn.execute(
             "SELECT id, name, aliases_json, benefit, eligibility, url FROM schemes ORDER BY id"
         ).fetchall()
@@ -76,22 +77,22 @@ def log_query_history(
 ) -> None:
     """Record a farmer query/recommendation in SQLite history."""
     timestamp = datetime.now(timezone.utc).isoformat()
-    with get_connection(db_path) as conn:
-        conn.execute(
-            """
-            INSERT INTO query_history (service, query_text, language, result_summary, created_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (service, query_text, language, result_summary[:500], timestamp),
-        )
-        conn.commit()
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO query_history (service, query_text, language, result_summary, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (service, query_text, language, result_summary[:500], timestamp),
+            )
 
 
 def get_recent_history(
     limit: int = 10, db_path: Optional[Path] = None
 ) -> List[Dict[str, Any]]:
     """Return most recent farmer queries."""
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn:
         rows = conn.execute(
             """
             SELECT id, service, query_text, language, result_summary, created_at

@@ -1,36 +1,68 @@
 """Pydantic schemas for backend API requests and responses."""
 
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class WeatherQueryRequest(BaseModel):
-    query: str = Field(..., min_length=1)
-    language: str = "English"
+class _TrimmedBaseModel(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class WeatherQueryRequest(_TrimmedBaseModel):
+    query: str = Field(..., min_length=1, max_length=500)
+    language: str = Field(default="English", max_length=40)
     include_audio: bool = True
 
 
-class CropRecommendRequest(BaseModel):
-    city: str = Field(..., min_length=1)
-    soil_type: str
+class CropRecommendRequest(_TrimmedBaseModel):
+    city: str = Field(default="", max_length=120)
+    state: str = Field(default="", max_length=120)
+    soil_type: str = Field(..., min_length=1, max_length=60)
     N: float = Field(..., ge=0.0, le=140.0)
     P: float = Field(..., ge=0.0, le=145.0)
     K: float = Field(..., ge=0.0, le=205.0)
     ph: float = Field(..., ge=3.5, le=10.0)
-    language: str = "English"
+    temperature: Optional[float] = Field(default=None, ge=-10.0, le=60.0)
+    humidity: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    rainfall: Optional[float] = Field(default=None, ge=0.0, le=500.0)
+    language: str = Field(default="English", max_length=40)
+    include_audio: bool = True
+
+    @model_validator(mode="after")
+    def _validate_weather_source(self):
+        has_manual = all(
+            v is not None for v in (self.temperature, self.humidity, self.rainfall)
+        )
+        if not self.city and not has_manual:
+            raise ValueError(
+                "Provide a city name for live weather or all of temperature, humidity, and rainfall."
+            )
+        return self
+
+
+class SchemeSearchRequest(_TrimmedBaseModel):
+    query: str = Field(..., min_length=1, max_length=500)
+    language: str = Field(default="English", max_length=40)
     include_audio: bool = True
 
 
-class SchemeSearchRequest(BaseModel):
-    query: str = Field(..., min_length=1)
-    language: str = "English"
+class AdvisoryRequest(_TrimmedBaseModel):
+    query: str = Field(..., min_length=1, max_length=1000)
+    language: str = Field(default="English", max_length=40)
     include_audio: bool = True
 
 
-class AdvisoryRequest(BaseModel):
-    query: str = Field(..., min_length=1)
-    language: str = "English"
+class VisionAnalyzeRequest(_TrimmedBaseModel):
+    image_base64: str = Field(default="", max_length=7_000_000)
+    query: str = Field(default="", max_length=2000)
+    language: str = Field(default="English", max_length=40)
     include_audio: bool = True
+
+    @model_validator(mode="after")
+    def _require_query_or_image(self):
+        if not self.image_base64 and not self.query:
+            raise ValueError("Provide a camera image snapshot or a spoken/typed question.")
+        return self
 
 
 class StandardResponse(BaseModel):

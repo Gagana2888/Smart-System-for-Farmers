@@ -18,6 +18,8 @@ class TestRouterAndCity(unittest.TestCase):
     def test_detect_intent_scheme(self):
         self.assertEqual(detect_intent("Tell me about PM Kisan scheme"), "scheme")
         self.assertEqual(detect_intent("I need a subsidy for farming"), "scheme")
+        self.assertEqual(detect_intent("soil health card"), "scheme")
+        self.assertEqual(detect_intent("crop insurance"), "scheme")
 
     def test_detect_intent_general(self):
         self.assertEqual(detect_intent("Hello there"), "general")
@@ -31,6 +33,11 @@ class TestRouterAndCity(unittest.TestCase):
     def test_extract_city_fuzzy(self):
         self.assertEqual(extract_city("Weather in Bengluru"), "Bangalore")
         self.assertIsNone(extract_city("How is the weather?"))
+
+    def test_extract_city_no_common_word_false_positives(self):
+        self.assertIsNone(extract_city("Will it rain more today?"))
+        self.assertIsNone(extract_city("What is the weather? I have more questions"))
+        self.assertIsNone(extract_city("Any weather update for solar farm?"))
 
 
 if __name__ == "__main__":

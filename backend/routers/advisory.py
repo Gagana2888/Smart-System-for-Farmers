@@ -1,5 +1,7 @@
 """Unified AI Advisory router connecting NLP intent detection to services."""
 
+import logging
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -8,25 +10,33 @@ from backend.routers.helpers import parse_json_body
 from backend.schemas import AdvisoryRequest, StandardResponse
 from backend.services.city_service import extract_city
 from backend.services.router_service import detect_intent
-from backend.services.scheme_service import format_scheme, get_scheme_info
-from backend.services.speech_service import generate_audio, translate_text
+from backend.services.scheme_service import (
+    format_scheme,
+    get_localized_scheme,
+    get_scheme_info,
+)
+from backend.services.speech_service import (
+    generate_audio,
+    get_lang_code,
+    translate_text,
+    translate_to_english,
+)
 from backend.services.weather_service import get_weather
 from database.db import get_recent_history, log_query_history
 
+logger = logging.getLogger(__name__)
 
-async def unified_advisory(request: Request) -> JSONResponse:
-    """Route a general farming question to Weather, Schemes, Crop guidance, or General help."""
-    payload, err = await parse_json_body(request, AdvisoryRequest)
-    if err:
-        return err
 
+def _handle_advisory(payload: AdvisoryRequest) -> dict:
     query = payload.query.strip()
-    english_query = query
-    if payload.language == "ಕನ್ನಡ":
-        english_query, _ = translate_text(query, source="kn", target="en")
+    english_query, _ = translate_to_english(query, payload.language)
 
     intent = detect_intent(english_query)
-    data = {"intent": intent}
+    detected_city = extract_city(english_query)
+    if intent == "general" and detected_city:
+        intent = "weather"
+    data = {"intent": intent, "query": query}
+    already_localized = False
 
     if intent == "weather":
         city = extract_city(english_query)
@@ -51,8 +61,9 @@ async def unified_advisory(request: Request) -> JSONResponse:
     elif intent == "scheme":
         scheme = get_scheme_info(english_query)
         if scheme:
-            data["scheme"] = scheme
-            reply_en = format_scheme(scheme, "English")
+            data["scheme"] = get_localized_scheme(scheme, payload.language)
+            reply_en = format_scheme(scheme, payload.language)
+            already_localized = payload.language == "ಕನ್ನಡ"
         else:
             reply_en = (
                 "I detected a government scheme question. Try asking about PM-KISAN, "
@@ -75,9 +86,13 @@ async def unified_advisory(request: Request) -> JSONResponse:
             "3. Government Schemes (ask about PM-KISAN, Crop Insurance, KCC, Solar Pumps, etc.)"
         )
 
-    if payload.language == "ಕನ್ನಡ":
-        display_text, ok = translate_text(reply_en, source="en", target="kn")
-        lang_code = "kn" if ok else "en"
+    target_lang = get_lang_code(payload.language)
+    if already_localized:
+        display_text = reply_en
+        lang_code = "kn"
+    elif target_lang != "en":
+        display_text, ok = translate_text(reply_en, source="en", target=target_lang)
+        lang_code = target_lang if ok else "en"
     else:
         display_text = reply_en
         lang_code = "en"
@@ -85,23 +100,34 @@ async def unified_advisory(request: Request) -> JSONResponse:
     audio_filename = None
     audio_url = None
     if payload.include_audio:
-        audio_filename = generate_audio(display_text, lang_code, "advisory_report.mp3")
+        audio_filename = generate_audio(
+            display_text, lang_code, "advisory_report.mp3", unique=True
+        )
         if audio_filename:
             audio_url = f"/api/audio/{audio_filename}"
 
     try:
         log_query_history("advisory", query, payload.language, f"intent={intent}")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to log advisory query history: %s", exc)
 
-    resp = StandardResponse(
+    return StandardResponse(
         success=True,
         message=display_text,
         data=data,
         audio_filename=audio_filename,
         audio_url=audio_url,
-    )
-    return JSONResponse(resp.model_dump())
+    ).model_dump()
+
+
+async def unified_advisory(request: Request) -> JSONResponse:
+    """Route a general farming question to Weather, Schemes, Crop guidance, or General help."""
+    payload, err = await parse_json_body(request, AdvisoryRequest)
+    if err:
+        return err
+
+    result = await run_in_threadpool(_handle_advisory, payload)
+    return JSONResponse(result)
 
 
 async def recent_history(request: Request) -> JSONResponse:
@@ -111,7 +137,8 @@ async def recent_history(request: Request) -> JSONResponse:
     except ValueError:
         limit = 10
     limit = max(1, min(limit, 50))
-    return JSONResponse({"history": get_recent_history(limit=limit)})
+    history = await run_in_threadpool(get_recent_history, limit)
+    return JSONResponse({"history": history})
 
 
 routes = [

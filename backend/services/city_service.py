@@ -98,6 +98,47 @@ def normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
+_FUZZY_STOPWORDS = {
+    "weather",
+    "water",
+    "solar",
+    "polar",
+    "color",
+    "collar",
+    "dollar",
+    "molar",
+    "bolar",
+    "more",
+    "sore",
+    "have",
+    "here",
+    "there",
+    "where",
+    "today",
+    "tomorrow",
+    "rain",
+    "rainfall",
+    "heavy",
+    "about",
+    "power",
+    "lower",
+    "shower",
+    "farmer",
+    "please",
+    "which",
+    "would",
+    "could",
+    "should",
+    "local",
+    "check",
+    "crops",
+    "seeds",
+    "soils",
+    "humid",
+    "humidity",
+}
+
+
 def extract_city(query: str) -> Optional[str]:
     """Extract a canonical Indian city name from a natural-language query."""
     if not query:
@@ -114,17 +155,21 @@ def extract_city(query: str) -> Optional[str]:
         if re.search(pattern, cleaned):
             return CITY_ALIASES[city_alias]
 
-    # Single-word fuzzy match for small typos
+    # Single-word fuzzy match for genuine typos (skip short/common English words)
     words = cleaned.split()
+    single_aliases = [a for a in aliases if " " not in a]
     for word in words:
-        matches = get_close_matches(word, aliases, n=1, cutoff=0.80)
-        if matches and " " not in matches[0]:
+        if len(word) < 5 or word in _FUZZY_STOPWORDS:
+            continue
+        matches = get_close_matches(word, single_aliases, n=1, cutoff=0.85)
+        if matches:
             return CITY_ALIASES[matches[0]]
 
     # Two-word fuzzy match
+    multi_aliases = [a for a in aliases if " " in a]
     for i in range(len(words) - 1):
         two_words = f"{words[i]} {words[i + 1]}"
-        matches = get_close_matches(two_words, aliases, n=1, cutoff=0.75)
+        matches = get_close_matches(two_words, multi_aliases, n=1, cutoff=0.80)
         if matches:
             return CITY_ALIASES[matches[0]]
 

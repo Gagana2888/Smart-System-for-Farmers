@@ -1,5 +1,7 @@
 """Weather API endpoints."""
 
+import logging
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -8,48 +10,46 @@ from backend.routers.helpers import parse_json_body
 from backend.schemas import StandardResponse, WeatherQueryRequest
 from backend.services.city_service import extract_city
 from backend.services.router_service import detect_intent
-from backend.services.speech_service import generate_audio, translate_text
+from backend.services.speech_service import (
+    generate_audio,
+    get_lang_code,
+    translate_text,
+    translate_to_english,
+)
 from backend.services.weather_service import get_weather
 from database.db import log_query_history
 
+logger = logging.getLogger(__name__)
 
-async def weather_query(request: Request) -> JSONResponse:
-    """Answer a natural-language weather query for an Indian city."""
-    payload, err = await parse_json_body(request, WeatherQueryRequest)
-    if err:
-        return err
 
+def _handle_weather_query(payload: WeatherQueryRequest) -> dict:
     query = payload.query.strip()
-    english_query = query
-    if payload.language == "ಕನ್ನಡ":
-        english_query, _ = translate_text(query, source="kn", target="en")
+    english_query, _ = translate_to_english(query, payload.language)
 
+    city = extract_city(english_query)
     intent = detect_intent(english_query)
-    if intent != "weather":
-        resp = StandardResponse(
+    # Accept bare city names like "Bengaluru" or "Mysore" directly as weather queries
+    if intent != "weather" and not city:
+        return StandardResponse(
             success=False,
             message="not_weather_query",
             errors=["Query does not appear to be weather-related."],
-        )
-        return JSONResponse(resp.model_dump())
+        ).model_dump()
 
-    city = extract_city(english_query)
     if not city:
-        resp = StandardResponse(
+        return StandardResponse(
             success=False,
             message="city_not_detected",
             errors=["City not detected in your query."],
-        )
-        return JSONResponse(resp.model_dump())
+        ).model_dump()
 
     weather_data = get_weather(city)
     if not isinstance(weather_data, dict):
-        resp = StandardResponse(
+        return StandardResponse(
             success=False,
             message=str(weather_data),
             errors=[str(weather_data)],
-        )
-        return JSONResponse(resp.model_dump())
+        ).model_dump()
 
     weather_text_en = (
         f"Weather in {weather_data['city']}\n\n"
@@ -61,10 +61,11 @@ async def weather_query(request: Request) -> JSONResponse:
         f"Farming Advice: {weather_data['advice']}"
     )
 
-    if payload.language == "ಕನ್ನಡ":
-        translated_text, ok = translate_text(weather_text_en, source="en", target="kn")
+    target_lang = get_lang_code(payload.language)
+    if target_lang != "en":
+        translated_text, ok = translate_text(weather_text_en, source="en", target=target_lang)
         display_text = translated_text
-        lang_code = "kn" if ok else "en"
+        lang_code = target_lang if ok else "en"
     else:
         display_text = weather_text_en
         lang_code = "en"
@@ -72,7 +73,9 @@ async def weather_query(request: Request) -> JSONResponse:
     audio_filename = None
     audio_url = None
     if payload.include_audio:
-        audio_filename = generate_audio(display_text, lang_code, "weather_report.mp3")
+        audio_filename = generate_audio(
+            display_text, lang_code, "weather_report.mp3", unique=True
+        )
         if audio_filename:
             audio_url = f"/api/audio/{audio_filename}"
 
@@ -83,17 +86,26 @@ async def weather_query(request: Request) -> JSONResponse:
             payload.language,
             f"{weather_data['city']}: {weather_data['temperature']}C",
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to log weather query history: %s", exc)
 
-    resp = StandardResponse(
+    return StandardResponse(
         success=True,
         message=display_text,
         data=weather_data,
         audio_filename=audio_filename,
         audio_url=audio_url,
-    )
-    return JSONResponse(resp.model_dump())
+    ).model_dump()
+
+
+async def weather_query(request: Request) -> JSONResponse:
+    """Answer a natural-language weather query for an Indian city."""
+    payload, err = await parse_json_body(request, WeatherQueryRequest)
+    if err:
+        return err
+
+    result = await run_in_threadpool(_handle_weather_query, payload)
+    return JSONResponse(result)
 
 
 routes = [
