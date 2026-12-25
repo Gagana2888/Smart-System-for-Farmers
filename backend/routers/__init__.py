@@ -1,1 +1,1 @@
-"""FastAPI routers package."""
+"""Starlette routers package."""

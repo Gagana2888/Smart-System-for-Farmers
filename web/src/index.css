@@ -1,0 +1,52 @@
+@import "./styles.css";
+
+/* Global Enhanced Custom Scrollbar (WebKit + Firefox) */
+:root {
+  --scroll-track: #e6f0e9;
+  --scroll-thumb-start: #22c55e;
+  --scroll-thumb-end: #14532d;
+  --scroll-thumb-hover-start: #16a34a;
+  --scroll-thumb-hover-end: #0d3b1f;
+}
+
+[data-theme="dark"] {
+  --scroll-track: #0b1c12;
+  --scroll-thumb-start: #22c55e;
+  --scroll-thumb-end: #15803d;
+  --scroll-thumb-hover-start: #4ade80;
+  --scroll-thumb-hover-end: #16a34a;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #16a34a var(--scroll-track);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scroll-track);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    var(--scroll-thumb-start) 0%,
+    var(--scroll-thumb-end) 100%
+  );
+  border-radius: 999px;
+  border: 1px solid transparent;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    180deg,
+    var(--scroll-thumb-hover-start) 0%,
+    var(--scroll-thumb-hover-end) 100%
+  );
+}

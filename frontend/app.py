@@ -1,6 +1,6 @@
 """Main Streamlit frontend entry point for the Smart System for Farmers."""
 
-import os
+import html
 from pathlib import Path
 import sys
 import streamlit as st
@@ -32,36 +32,93 @@ st.set_page_config(
 
 inject_portal_styles()
 
+
+@st.cache_data(ttl=5, show_spinner=False)
+def _cached_backend_health() -> bool:
+    """Cache health probe briefly so language switching and clicks never lag."""
+    return check_backend_health(timeout=1.0)
+
+
+def _navigate(target_page: str) -> None:
+    st.session_state.page = target_page
+
+
 if "page" not in st.session_state:
     st.session_state.page = "home"
 
 if "language" not in st.session_state:
     st.session_state.language = "English"
 
-# Header & global language selector
-header_left, header_right = st.columns([5, 1])
-with header_left:
+backend_online = _cached_backend_health()
+
+# Header: brand + status badge + Home shortcut + instant language selector
+header_brand, header_status, header_home, header_lang = st.columns([3.8, 1.5, 1.0, 1.2])
+
+with header_lang:
+    st.selectbox(
+        "Language",
+        ["English", "ಕನ್ನಡ"],
+        key="language",
+        label_visibility="collapsed",
+    )
+
+language = st.session_state.language
+t = TEXT[language]
+
+with header_brand:
     st.markdown(
         f"""
         <div class="portal-header">
-            <div class="brand">{TEXT[st.session_state.language]["brand"]}</div>
+            <div class="brand">{html.escape(t["brand"])}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-with header_right:
-    st.session_state.language = st.selectbox(
-        "Language",
-        ["English", "ಕನ್ನಡ"],
-        index=["English", "ಕನ್ನಡ"].index(st.session_state.language),
-        label_visibility="collapsed",
+with header_status:
+    if backend_online:
+        st.markdown(
+            f'<div class="status-badge status-online">● {html.escape(t["backend_online"])}</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            f'<div class="status-badge status-offline">● {html.escape(t["backend_offline_badge"])}</div>',
+            unsafe_allow_html=True,
+        )
+
+with header_home:
+    st.button(
+        t["nav"]["home"],
+        key="header_home_btn",
+        type="secondary" if st.session_state.page != "home" else "primary",
+        use_container_width=True,
+        on_click=_navigate,
+        args=("home",),
     )
 
-language = st.session_state.language
+# Compact top navigation bar for direct switching between all services
+nav_items = [
+    ("menu", t["nav"]["menu"]),
+    ("weather", t["nav"]["weather"]),
+    ("schemes", t["nav"]["schemes"]),
+    ("crop", t["nav"]["crop"]),
+    ("advisory", t["nav"]["advisory"]),
+]
+nav_cols = st.columns(len(nav_items))
+for col, (page_key, label) in zip(nav_cols, nav_items):
+    with col:
+        st.button(
+            label,
+            key=f"top_nav_{page_key}",
+            type="primary" if st.session_state.page == page_key else "secondary",
+            use_container_width=True,
+            on_click=_navigate,
+            args=(page_key,),
+        )
 
-if not check_backend_health():
-    st.warning(TEXT[language]["backend_offline"])
+if not backend_online:
+    st.warning(t["backend_offline"])
 
 # Route to active view
 page = st.session_state.page
