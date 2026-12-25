@@ -16,7 +16,8 @@ from backend.config import AUDIO_DIR, CORS_ORIGINS
 from backend.routers import advisory, crop, kiosk, schemes, vision, weather
 from backend.services.speech_service import ensure_welcome_audio
 from backend.services.vision_service import shutdown_detector
-from database.seed_schemes import seed_schemes_if_empty
+from database.db import init_db
+from database.seed_schemes import seed_schemes
 
 logger = logging.getLogger(__name__)
 
@@ -24,9 +25,10 @@ logger = logging.getLogger(__name__)
 def _startup_tasks() -> None:
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        seed_schemes_if_empty()
+        init_db()
+        seed_schemes()
     except Exception as exc:
-        logger.warning("Failed to seed schemes on startup: %s", exc)
+        logger.warning("Failed to initialize/seed schemes on startup: %s", exc)
     ensure_welcome_audio("English")
     ensure_welcome_audio("ಕನ್ನಡ")
 
@@ -59,6 +61,20 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Ensure every unexpected exception returns valid JSON rather than plain text."""
+    logger.exception("Unhandled error on %s %s: %s", request.method, request.url.path, exc)
+    return JSONResponse(
+        {
+            "success": False,
+            "error": str(exc),
+            "detail": "Internal server error",
+            "message": f"Internal server error: {exc}",
+        },
+        status_code=500,
+    )
+
+
 routes = [
     Route("/health", health_check, methods=["GET"]),
     *weather.routes,
@@ -81,4 +97,9 @@ middleware = [
     ),
 ]
 
-app = Starlette(routes=routes, middleware=middleware, lifespan=lifespan)
+app = Starlette(
+    routes=routes,
+    middleware=middleware,
+    lifespan=lifespan,
+    exception_handlers={Exception: global_exception_handler},
+)

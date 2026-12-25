@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
@@ -6,9 +6,11 @@ import {
   Bot,
   Camera,
   CloudSun,
+  HelpCircle,
   Landmark,
   Sprout,
 } from "lucide-react";
+import AutoTutorial from "../components/AutoTutorial";
 
 const ICON_MAP = {
   camera: Camera,
@@ -19,12 +21,48 @@ const ICON_MAP = {
 };
 
 export default function SystemHubPage({ t }) {
+  const [showTutorial, setShowTutorial] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem("ssf_system_tutorial_seen")) {
+        setShowTutorial(true);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
+
   return (
     <>
-      <div className="back-bar">
+      {showTutorial && (
+        <AutoTutorial t={t} onClose={() => setShowTutorial(false)} />
+      )}
+
+      <div
+        className="back-bar"
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "0.75rem",
+        }}
+      >
         <Link to="/" className="btn btn-secondary btn-sm">
-          <ArrowLeft size={16} aria-hidden="true" /> {t.common.backOverview.replace(/^←\s*/, "")}
+          <ArrowLeft size={16} aria-hidden="true" />{" "}
+          {t.common.backOverview.replace(/^←\s*/, "")}
         </Link>
+
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => setShowTutorial(true)}
+          aria-label={t.autoTutorial?.replayLabel || "Show guide"}
+          title={t.autoTutorial?.replayLabel || "Show guide"}
+          style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}
+        >
+          <HelpCircle size={16} aria-hidden="true" />
+        </button>
       </div>
 
       <section className="page-hero">

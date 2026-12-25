@@ -2,13 +2,15 @@
 
 import json
 import logging
+from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional
 import unicodedata
 
-from backend.config import SCHEMES_DATA_PATH
 from database.db import get_all_schemes_from_db
-from database.seed_schemes import seed_schemes_if_empty
+from database.seed_schemes import seed_schemes
+
+SCHEMES_DATA_PATH = Path(__file__).resolve().parents[2] / "data" / "schemes.json"
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +105,7 @@ def get_all_schemes(language: str = "English") -> List[Dict[str, Any]]:
     """Return the verified farmer scheme catalog from SQLite (or JSON fallback)."""
     schemes: List[Dict[str, Any]] = []
     try:
-        seed_schemes_if_empty()
+        seed_schemes()
         schemes = get_all_schemes_from_db()
     except Exception as exc:
         logger.warning("SQLite scheme lookup failed, using JSON fallback: %s", exc)

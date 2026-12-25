@@ -1,6 +1,7 @@
-"""Crop recommendation service backed by the trained ML model and live weather."""
+"""Crop recommendation service backed by the trained ML model and resilient weather."""
 
 from functools import lru_cache
+import logging
 from typing import Any, Callable, Dict, Optional, Union
 import joblib
 import pandas as pd
@@ -8,6 +9,8 @@ import pandas as pd
 from backend.config import CROP_MODEL_PATH
 from backend.services.speech_service import get_lang_code, translate_text
 from backend.services.weather_service import get_weather
+
+logger = logging.getLogger(__name__)
 
 FEATURE_COLUMNS = ["N", "P", "K", "temperature", "humidity", "ph", "rainfall"]
 
@@ -21,6 +24,50 @@ SOIL_CROPS = {
     "Alluvial Soil": ["rice", "maize", "jute", "banana", "lentil", "mungbean", "blackgram"],
     "Sandy Soil": ["watermelon", "muskmelon", "coconut", "mothbeans", "pomegranate"],
     "Clayey Soil": ["rice", "jute", "maize", "blackgram", "lentil"],
+}
+
+# Sensible NPK/pH defaults by soil type for Basic Mode when user omits detailed lab nutrients
+SOIL_NUTRIENT_DEFAULTS = {
+    "Black Soil": {"N": 65.0, "P": 45.0, "K": 45.0, "ph": 7.2},
+    "Red Soil": {"N": 45.0, "P": 42.0, "K": 38.0, "ph": 6.4},
+    "Red Loamy Soil": {"N": 60.0, "P": 48.0, "K": 45.0, "ph": 6.5},
+    "Laterite Soil": {"N": 80.0, "P": 32.0, "K": 35.0, "ph": 5.6},
+    "Alluvial Soil": {"N": 85.0, "P": 48.0, "K": 45.0, "ph": 6.7},
+    "Sandy Soil": {"N": 90.0, "P": 25.0, "K": 48.0, "ph": 6.5},
+    "Clayey Soil": {"N": 82.0, "P": 46.0, "K": 40.0, "ph": 6.4},
+}
+
+# Seasonal regional climate defaults when live weather is unavailable or Basic Mode omits weather
+SEASON_CLIMATE_DEFAULTS = {
+    "Kharif": {"temperature": 27.0, "humidity": 80.0, "rainfall": 165.0},
+    "Rabi": {"temperature": 21.0, "humidity": 56.0, "rainfall": 45.0},
+    "Zaid": {"temperature": 31.0, "humidity": 52.0, "rainfall": 30.0},
+    "Whole Year": {"temperature": 25.5, "humidity": 76.0, "rainfall": 135.0},
+}
+
+CROP_AGRONOMY_INFO = {
+    "rice": ("Kharif", "High (1200–1500 mm)", "4.0–6.0 t/ha with standing moisture"),
+    "maize": ("Kharif / Rabi", "Moderate (500–800 mm)", "4.5–6.5 t/ha in well-drained loam"),
+    "chickpea": ("Rabi", "Low (300–450 mm)", "1.5–2.2 t/ha in cool dry season"),
+    "kidneybeans": ("Kharif / Rabi", "Moderate (450–600 mm)", "1.4–2.0 t/ha in mild climate"),
+    "pigeonpeas": ("Kharif", "Low–Moderate (600–750 mm)", "1.2–1.8 t/ha rainfed pulse"),
+    "mothbeans": ("Kharif", "Very Low (250–400 mm)", "0.7–1.1 t/ha drought-hardy crop"),
+    "mungbean": ("Kharif / Zaid", "Low (350–500 mm)", "0.9–1.3 t/ha short-duration pulse"),
+    "blackgram": ("Kharif / Rabi", "Low–Moderate (400–600 mm)", "0.9–1.4 t/ha nitrogen-fixing pulse"),
+    "lentil": ("Rabi", "Low (300–450 mm)", "1.1–1.6 t/ha cool-season pulse"),
+    "pomegranate": ("Whole Year", "Low–Moderate (500–750 mm)", "10–15 t/ha with drip irrigation"),
+    "banana": ("Whole Year", "High (1200–1800 mm)", "35–50 t/ha in fertile moist soil"),
+    "mango": ("Whole Year", "Moderate (750–1200 mm)", "8–12 t/ha orchard fruit crop"),
+    "grapes": ("Rabi / Whole Year", "Moderate (500–700 mm)", "20–28 t/ha in well-drained soil"),
+    "watermelon": ("Zaid", "Moderate (400–600 mm)", "25–35 t/ha in warm sandy loam"),
+    "muskmelon": ("Zaid", "Low–Moderate (350–550 mm)", "15–22 t/ha in warm dry weather"),
+    "apple": ("Whole Year (Temperate)", "Moderate (900–1200 mm)", "12–18 t/ha in cool highlands"),
+    "orange": ("Whole Year", "Moderate (700–1000 mm)", "12–18 t/ha in well-drained loam"),
+    "papaya": ("Whole Year", "Moderate (800–1200 mm)", "40–60 t/ha in frost-free regions"),
+    "coconut": ("Whole Year", "High (1200–2000 mm)", "80–120 nuts/palm/yr in coastal/laterite"),
+    "cotton": ("Kharif", "Moderate (650–950 mm)", "2.0–3.0 t/ha seed cotton in black soil"),
+    "jute": ("Kharif", "High (1200–1800 mm)", "2.5–3.2 t/ha fiber in humid alluvium"),
+    "coffee": ("Whole Year", "High (1500–2200 mm)", "0.9–1.5 t/ha clean beans under shade"),
 }
 
 SOIL_NAMES_KN = {
@@ -75,12 +122,26 @@ def get_soil_display(soil_type: str, language: str = "English") -> str:
 
 @lru_cache(maxsize=1)
 def load_crop_model():
-    """Load the saved scikit-learn crop recommendation model once."""
+    """Load the saved scikit-learn crop recommendation model once, retraining safely if needed."""
     if not CROP_MODEL_PATH.exists():
-        raise FileNotFoundError(
-            f"Crop model not found at {CROP_MODEL_PATH}. Run `py -m ml.train_crop_model`."
-        )
-    return joblib.load(CROP_MODEL_PATH)
+        from ml.train_crop_model import train_and_save_model
+        logger.warning("Crop model missing at %s; retraining automatically.", CROP_MODEL_PATH)
+        train_and_save_model()
+    try:
+        return joblib.load(CROP_MODEL_PATH)
+    except Exception as exc:
+        logger.warning("Failed to unpickle crop model (%s); retraining.", exc)
+        from ml.train_crop_model import train_and_save_model
+        train_and_save_model()
+        return joblib.load(CROP_MODEL_PATH)
+
+
+# Preload and cache crop model once at module startup for millisecond inference
+try:
+    _PRELOADED_MODEL = load_crop_model()
+except Exception as _preload_exc:  # pragma: no cover - defensive startup guard
+    logger.warning("Deferred crop model loading due to startup error: %s", _preload_exc)
+    _PRELOADED_MODEL = None
 
 
 def format_crop_summary(result: Dict[str, Any], language: str = "English") -> str:
@@ -129,42 +190,82 @@ def format_crop_summary(result: Dict[str, Any], language: str = "English") -> st
 def recommend_crop(
     city: str,
     soil_type: str,
-    N: float,
-    P: float,
-    K: float,
-    ph: float,
+    N: Optional[float] = None,
+    P: Optional[float] = None,
+    K: Optional[float] = None,
+    ph: Optional[float] = None,
     language: str = "English",
     weather_fetcher: Callable[[str], Union[Dict[str, Any], str]] = get_weather,
     temperature: Optional[float] = None,
     humidity: Optional[float] = None,
     rainfall: Optional[float] = None,
     state: str = "",
+    season: str = "",
+    mode: str = "advanced",
 ) -> Dict[str, Any]:
-    """Predict the best crop given soil nutrients, soil type, and city/state or manual weather."""
+    """Predict top-3 suitable crops from soil nutrients, soil type, and live or fallback weather."""
     cleaned_city = city.strip() if city else ""
     cleaned_state = state.strip() if state else ""
+    cleaned_season = season.strip() if season else "Kharif"
+
+    soil_defaults = SOIL_NUTRIENT_DEFAULTS.get(
+        soil_type, {"N": 60.0, "P": 45.0, "K": 42.0, "ph": 6.5}
+    )
+    n_val = float(N) if N is not None else soil_defaults["N"]
+    p_val = float(P) if P is not None else soil_defaults["P"]
+    k_val = float(K) if K is not None else soil_defaults["K"]
+    ph_val = float(ph) if ph is not None else soil_defaults["ph"]
+
+    weather_source = "manual"
+    weather_note = ""
+
     if temperature is not None and humidity is not None and rainfall is not None:
         weather_data = {
-            "city": cleaned_city or "Manual Input",
+            "city": cleaned_city or cleaned_state or "Manual Input",
             "temperature": float(temperature),
             "humidity": float(humidity),
             "rainfall": float(rainfall),
         }
     else:
-        weather_data = weather_fetcher(cleaned_city)
-        if not isinstance(weather_data, dict):
-            return {
-                "success": False,
-                "error": str(weather_data) if weather_data else "❌ Unable to retrieve weather information.",
+        try:
+            fetched = weather_fetcher(cleaned_city) if cleaned_city else "No city provided"
+        except Exception as exc:
+            logger.warning("Weather lookup failed for %r (%s); using regional fallback.", cleaned_city, exc)
+            fetched = str(exc)
+        if isinstance(fetched, dict):
+            weather_data = fetched
+            weather_source = "live"
+            # OpenWeather current weather often reports 0 mm 1h rain; blend seasonal baseline if Basic Mode
+            if mode == "basic" and float(weather_data.get("rainfall", 0)) == 0.0:
+                season_base = SEASON_CLIMATE_DEFAULTS.get(
+                    cleaned_season, SEASON_CLIMATE_DEFAULTS["Kharif"]
+                )
+                weather_data["rainfall"] = season_base["rainfall"]
+        else:
+            season_base = SEASON_CLIMATE_DEFAULTS.get(
+                cleaned_season, SEASON_CLIMATE_DEFAULTS["Kharif"]
+            )
+            weather_source = "regional_fallback"
+            weather_note = (
+                f"Using regional {cleaned_season} climate baseline "
+                f"({season_base['temperature']}°C, {season_base['humidity']}% humidity, "
+                f"{season_base['rainfall']} mm rainfall) because live OpenWeather lookup "
+                f"was unavailable."
+            )
+            weather_data = {
+                "city": cleaned_city or cleaned_state or "Regional Baseline",
+                "temperature": season_base["temperature"],
+                "humidity": season_base["humidity"],
+                "rainfall": season_base["rainfall"],
             }
 
-    temperature = float(weather_data["temperature"])
-    humidity = float(weather_data["humidity"])
-    rainfall = float(weather_data["rainfall"])
+    temperature_val = float(weather_data["temperature"])
+    humidity_val = float(weather_data["humidity"])
+    rainfall_val = float(weather_data["rainfall"])
 
     model = load_crop_model()
     input_df = pd.DataFrame(
-        [[N, P, K, temperature, humidity, ph, rainfall]],
+        [[n_val, p_val, k_val, temperature_val, humidity_val, ph_val, rainfall_val]],
         columns=FEATURE_COLUMNS,
     )
 
@@ -196,33 +297,49 @@ def recommend_crop(
             else f"ℹ️ General guidance: {soil_display} is not listed as a primary match for {crop_display}; verify local suitability."
         )
 
-    result = {
-        "success": True,
-        "recommended_crop": selected_crop,
-        "recommended_crop_display": crop_display,
-        "top_candidates": [
+    top_candidates = []
+    for name, prob in ranked_crops[:3]:
+        cname = str(name)
+        ideal_season, water_req, yield_tip = CROP_AGRONOMY_INFO.get(
+            cname.lower(),
+            ("Seasonal", "Moderate", "Consult local KVK for expected regional yield"),
+        )
+        top_candidates.append(
             {
-                "crop": str(name),
-                "crop_display": get_crop_display(str(name), language),
+                "crop": cname,
+                "crop_display": get_crop_display(cname, language),
                 "probability": round(float(prob), 4),
                 "probability_pct": round(float(prob) * 100.0, 2),
-                "soil_suitable": str(name).lower() in suitable_crops,
+                "soil_suitable": cname.lower() in suitable_crops,
+                "ideal_season": ideal_season,
+                "water_requirement": water_req,
+                "yield_guidance": yield_tip,
             }
-            for name, prob in ranked_crops[:3]
-        ],
+        )
+
+    result = {
+        "success": True,
+        "mode": mode,
+        "season": cleaned_season,
+        "recommended_crop": selected_crop,
+        "recommended_crop_display": crop_display,
+        "top_candidates": top_candidates,
+        "top_crops": top_candidates,
         "soil_type": soil_type,
         "soil_type_display": soil_display,
         "soil_suitable": soil_suitable,
         "soil_note": soil_note,
         "suitable_crops_for_soil": [get_crop_display(c, language) for c in suitable_crops],
-        "nutrients": {"N": N, "P": P, "K": K, "ph": ph},
+        "nutrients": {"N": n_val, "P": p_val, "K": k_val, "ph": ph_val},
         "weather": {
             "city": weather_data["city"],
             "state": cleaned_state,
-            "temperature": temperature,
-            "humidity": humidity,
-            "rainfall": rainfall,
+            "temperature": temperature_val,
+            "humidity": humidity_val,
+            "rainfall": rainfall_val,
+            "source": weather_source,
         },
+        "weather_note": weather_note,
         "location": {
             "city": cleaned_city or weather_data["city"],
             "state": cleaned_state,

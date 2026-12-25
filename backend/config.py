@@ -27,9 +27,8 @@ def _get_int_env(name: str, default: int) -> int:
 
 DATA_DIR = PROJECT_ROOT / "data"
 SCHEMES_DATA_PATH = DATA_DIR / "schemes.json"
-DATABASE_PATH = Path(
-    os.getenv("DATABASE_PATH", str(DATA_DIR / "farming_app.db"))
-)
+DEFAULT_DATABASE_PATH = Path(__file__).resolve().parents[1] / "database" / "farming_app.db"
+DATABASE_PATH = Path(os.getenv("DATABASE_PATH", str(DEFAULT_DATABASE_PATH)))
 if not DATABASE_PATH.is_absolute():
     DATABASE_PATH = PROJECT_ROOT / DATABASE_PATH
 

@@ -1,20 +1,21 @@
-"""Seeds the SQLite schemes table from data/schemes.json."""
+"""Seeds the SQLite schemes table from data/schemes.json using absolute repo paths."""
 
 from contextlib import closing
 import json
 from pathlib import Path
 from typing import Optional
 
-from backend.config import SCHEMES_DATA_PATH
 from database.db import get_connection, init_db
 
+DEFAULT_SCHEMES_JSON_PATH = Path(__file__).resolve().parents[1] / "data" / "schemes.json"
 
-def seed_schemes_if_empty(
+
+def seed_schemes(
     schemes_json_path: Optional[Path] = None, db_path: Optional[Path] = None
 ) -> int:
-    """Populate the schemes table from JSON if it currently has no rows."""
+    """Create tables if missing and populate the schemes table when empty."""
     init_db(db_path)
-    source = Path(schemes_json_path) if schemes_json_path else SCHEMES_DATA_PATH
+    source = Path(schemes_json_path) if schemes_json_path else DEFAULT_SCHEMES_JSON_PATH
     if not source.exists():
         return 0
 
@@ -42,6 +43,13 @@ def seed_schemes_if_empty(
         return len(schemes)
 
 
+def seed_schemes_if_empty(
+    schemes_json_path: Optional[Path] = None, db_path: Optional[Path] = None
+) -> int:
+    """Backward-compatible wrapper around seed_schemes()."""
+    return seed_schemes(schemes_json_path=schemes_json_path, db_path=db_path)
+
+
 if __name__ == "__main__":
-    inserted = seed_schemes_if_empty()
+    inserted = seed_schemes()
     print(f"Seeded {inserted} schemes into SQLite.")

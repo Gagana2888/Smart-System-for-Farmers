@@ -8,25 +8,37 @@ import {
   MicOff,
   ScanLine,
   Sparkles,
+  UserCheck,
 } from "lucide-react";
 import AudioPlayer from "../components/AudioPlayer";
 import { useContinuousSpeech } from "../hooks/useContinuousSpeech";
+import { getSpeechCode } from "../i18n/translations";
 import {
   analyzeCropVision,
+  detectKioskPerson,
+  getCameraGreetingAudio,
   getKioskStatus,
   startKioskCamera,
   stopKioskCamera,
 } from "../services/api";
 
+const GREETING_COOLDOWN_MS = 15000;
+
 export default function CameraAssistant({ language, t }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
+  const prevPersonRef = useRef(false);
+  const lastGreetedAtRef = useRef(0);
 
   const [camMode, setCamMode] = useState("idle"); // idle | browser | backend | error
   const [camError, setCamError] = useState("");
   const [backendFrameTick, setBackendFrameTick] = useState(0);
   const [backendKioskStatus, setBackendKioskStatus] = useState(null);
+
+  const [personDetected, setPersonDetected] = useState(false);
+  const [greetingActive, setGreetingActive] = useState(false);
+  const [welcomeAudioUrl, setWelcomeAudioUrl] = useState("");
 
   const [transcript, setTranscript] = useState("");
   const [voiceError, setVoiceError] = useState("");
@@ -34,6 +46,44 @@ export default function CameraAssistant({ language, t }) {
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState(null);
   const [apiError, setApiError] = useState("");
+
+  const playNeuralGreeting = useCallback(async () => {
+    const now = Date.now();
+    if (now - lastGreetedAtRef.current < GREETING_COOLDOWN_MS) {
+      return;
+    }
+    lastGreetedAtRef.current = now;
+
+    setGreetingActive(true);
+    setTimeout(() => setGreetingActive(false), 6000);
+
+    // Primary: natural Indian neural AI voice via backend edge-tts
+    const res = await getCameraGreetingAudio(language);
+    if (res?.audio_url) {
+      const sep = res.audio_url.includes("?") ? "&" : "?";
+      setWelcomeAudioUrl(`${res.audio_url}${sep}v=${Date.now()}`);
+      return;
+    }
+
+    // Fallback only if backend neural TTS is offline/unreachable
+    const text = t.camera.helloGreeting;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = getSpeechCode(language);
+        const targetPrefix = utter.lang.split("-")[0];
+        const voices = window.speechSynthesis.getVoices();
+        const match = voices.find((v) =>
+          v.lang.toLowerCase().startsWith(targetPrefix.toLowerCase())
+        );
+        if (match) utter.voice = match;
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // ignore speech synthesis fallback failure
+      }
+    }
+  }, [language, t.camera.helloGreeting]);
 
   const stopBrowserStream = useCallback(() => {
     if (streamRef.current) {
@@ -53,30 +103,94 @@ export default function CameraAssistant({ language, t }) {
     setCamMode("idle");
     setCamError("");
     setBackendFrameTick(0);
+    setPersonDetected(false);
+    setGreetingActive(false);
+    prevPersonRef.current = false;
   }, [camMode, stopBrowserStream]);
 
   useEffect(() => () => stopBrowserStream(), [stopBrowserStream]);
 
+  const captureSnapshotBase64 = useCallback(async () => {
+    if (camMode === "browser" && videoRef.current && canvasRef.current) {
+      const video = videoRef.current;
+      if (!video.videoWidth) return "";
+      const canvas = canvasRef.current;
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 480;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.78);
+    }
+    if (camMode === "backend") {
+      try {
+        const resp = await fetch(`/api/kiosk/frame?t=${Date.now()}`);
+        if (!resp.ok || resp.status === 204) return "";
+        const blob = await resp.blob();
+        return await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(String(reader.result || ""));
+          reader.readAsDataURL(blob);
+        });
+      } catch {
+        return "";
+      }
+    }
+    return "";
+  }, [camMode]);
+
+  // Auto-detect person entering camera with NO crop visible & speak edge-tts greeting (15s cooldown)
   useEffect(() => {
-    if (camMode !== "backend") return undefined;
+    if (camMode !== "browser" && camMode !== "backend") return undefined;
+
     let active = true;
-    const poll = async () => {
-      const st = await getKioskStatus();
-      if (!active) return;
-      setBackendKioskStatus(st);
-      if (st?.camera_ready) setBackendFrameTick(Date.now());
+    const intervalMs = camMode === "backend" ? 1200 : 2500;
+
+    const tick = async () => {
+      if (camMode === "backend") {
+        const st = await getKioskStatus();
+        if (!active) return;
+        setBackendKioskStatus(st);
+        if (st?.camera_ready) setBackendFrameTick(Date.now());
+
+        const isNow = Boolean(st?.person_detected || st?.person_present);
+        const hasCrop = Boolean(st?.crop_detected);
+        const entered = !prevPersonRef.current && isNow;
+        prevPersonRef.current = isNow;
+        setPersonDetected(isNow);
+
+        if (isNow && !hasCrop && (st?.should_greet || entered)) {
+          playNeuralGreeting();
+        }
+      } else if (camMode === "browser") {
+        const snap = await captureSnapshotBase64();
+        if (!active || !snap) return;
+        const det = await detectKioskPerson(snap);
+        if (!active) return;
+
+        const isNow = Boolean(det?.person_detected || det?.person_present);
+        const hasCrop = Boolean(det?.crop_detected);
+        const entered = !prevPersonRef.current && isNow;
+        prevPersonRef.current = isNow;
+        setPersonDetected(isNow);
+
+        if (isNow && !hasCrop && (det?.should_greet || entered)) {
+          playNeuralGreeting();
+        }
+      }
     };
-    poll();
-    const id = setInterval(poll, 1200);
+
+    const id = setInterval(tick, intervalMs);
     return () => {
       active = false;
       clearInterval(id);
     };
-  }, [camMode]);
+  }, [camMode, captureSnapshotBase64, playNeuralGreeting]);
 
   const startCamera = async () => {
     setCamError("");
-    // Try browser webcam first for instant local snapshots
+    prevPersonRef.current = false;
+    setPersonDetected(false);
+
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -101,41 +215,11 @@ export default function CameraAssistant({ language, t }) {
     if (!res?.backend_offline && !res?.camera_error) {
       setBackendKioskStatus(res);
       setCamMode("backend");
-      setCamError("Browser camera blocked — using backend YOLO11n feed.");
+      setCamError(t.camera.browserFallbackWarn);
     } else {
       setCamMode("error");
-      setCamError(
-        res?.camera_error ||
-          "Camera unavailable. Allow webcam permission or close apps using the camera."
-      );
+      setCamError(res?.camera_error || t.camera.unavailableWarn);
     }
-  };
-
-  const captureSnapshotBase64 = async () => {
-    if (camMode === "browser" && videoRef.current && canvasRef.current) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg", 0.82);
-    }
-    if (camMode === "backend") {
-      try {
-        const resp = await fetch(`/api/kiosk/frame?t=${Date.now()}`);
-        if (!resp.ok || resp.status === 204) return "";
-        const blob = await resp.blob();
-        return await new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onloadend = () => resolve(String(reader.result || ""));
-          reader.readAsDataURL(blob);
-        });
-      } catch {
-        return "";
-      }
-    }
-    return "";
   };
 
   const appendTranscript = useCallback((chunk) => {
@@ -248,6 +332,13 @@ export default function CameraAssistant({ language, t }) {
             </div>
           </div>
 
+          {(greetingActive || personDetected) && (
+            <div className="person-greet-pill" role="status">
+              <UserCheck size={16} aria-hidden="true" />
+              <span>{t.camera.personDetectedPill}</span>
+            </div>
+          )}
+
           <div className="camera-stage">
             {camMode === "browser" && (
               <video ref={videoRef} playsInline muted autoPlay className="camera-media" />
@@ -278,6 +369,10 @@ export default function CameraAssistant({ language, t }) {
             <div className="alert alert-warning" style={{ marginTop: "0.75rem" }}>
               {camError}
             </div>
+          )}
+
+          {welcomeAudioUrl && (
+            <AudioPlayer audioUrl={welcomeAudioUrl} t={t} autoPlay />
           )}
 
           {snapshotPreview && (
@@ -375,8 +470,33 @@ export default function CameraAssistant({ language, t }) {
         </div>
       </div>
 
-      {/* Results: Transcript, Leaf Health, Objects & Audio */}
-      {analysis && (
+      {/* Results: Strict crop gate vs verified plant analysis */}
+      {analysis && analysis.crop_detected === false && (
+        <section className="section" style={{ marginTop: "1.4rem" }}>
+          <div className="card">
+            <div className="alert alert-warning" role="status" style={{ marginTop: 0 }}>
+              <strong>{t.camera.noCropTitle}:</strong>{" "}
+              {analysis.message || t.camera.noCropNotice}
+            </div>
+            <AudioPlayer audioUrl={analysis.audio_url} t={t} autoPlay />
+            {Array.isArray(analysis.detected_objects) &&
+              analysis.detected_objects.length > 0 && (
+                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.65rem" }}>
+                  <span className="helper-text" style={{ margin: 0 }}>
+                    <strong>{t.camera.detectedObjects}</strong>
+                  </span>
+                  {analysis.detected_objects.map((obj) => (
+                    <span key={obj} className="badge badge-info">
+                      {obj}
+                    </span>
+                  ))}
+                </div>
+              )}
+          </div>
+        </section>
+      )}
+
+      {analysis && analysis.crop_detected !== false && (
         <section className="section" style={{ marginTop: "1.4rem" }}>
           <div className="grid-2" style={{ marginBottom: "1rem" }}>
             <div className="card">
@@ -384,6 +504,16 @@ export default function CameraAssistant({ language, t }) {
               <p style={{ margin: "0.45rem 0 0", fontSize: "1.02rem", fontWeight: 600 }}>
                 {analysis.query_original || `[${t.camera.snapshotLabel}]`}
               </p>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
+                {typeof analysis.confidence === "number" && analysis.confidence > 0 && (
+                  <span className="badge badge-success">
+                    {t.camera.confidenceLabel}: {analysis.confidence}%
+                  </span>
+                )}
+                <span className="badge badge-info">
+                  {analysis.analysis_source_label || t.camera.sourceHeuristics}
+                </span>
+              </div>
             </div>
 
             {health && (

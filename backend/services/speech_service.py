@@ -1,5 +1,7 @@
-"""Translation and Text-to-Speech (TTS) utilities with lazy optional imports."""
+"""Translation and Text-to-Speech (TTS) utilities using edge-tts neural voices with gTTS fallback."""
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import logging
 from pathlib import Path
 import re
@@ -24,7 +26,28 @@ WELCOME_TEXT_KN = (
     "ನಿಮಗೆ ಬೇಕಾದ ಸೇವೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ."
 )
 
+CAMERA_GREETING_EN = "Hello! Please show your crop to the camera."
+CAMERA_GREETING_KN = "ನಮಸ್ಕಾರ! ದಯವಿಟ್ಟು ನಿಮ್ಮ ಬೆಳೆಯನ್ನು ಕ್ಯಾಮೆರಾಗೆ ತೋರಿಸಿ."
+
+NO_CROP_PROMPT_EN = "No crop detected. Please hold a plant or leaf closer to the camera."
+NO_CROP_PROMPT_KN = "ಬೆಳೆ ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ಸಸ್ಯ ಅಥವಾ ಎಲೆಯನ್ನು ಕ್ಯಾಮೆರಾ ಹತ್ತಿರ ಹಿಡಿಯಿರಿ."
+
 _MAX_GENERATED_AUDIO_FILES = 24
+
+# Natural Indian AI neural voices (Microsoft Edge Neural TTS via edge-tts)
+EDGE_TTS_VOICES = {
+    "kn": "kn-IN-GaganNeural",
+    "en": "en-IN-PrabhatNeural",
+    "hi": "hi-IN-MadhurNeural",
+    "te": "te-IN-MohanNeural",
+    "ta": "ta-IN-ValluvarNeural",
+    "mr": "mr-IN-ManoharNeural",
+    "bn": "bn-IN-BashkarNeural",
+    "gu": "gu-IN-NiranjanNeural",
+    "ml": "ml-IN-MidhunNeural",
+    "ur": "ur-IN-SalmanNeural",
+}
+DEFAULT_EDGE_VOICE = "en-IN-PrabhatNeural"
 
 # All 17 languages: English, Hindi + 15 Indian currency note panel languages
 LANGUAGE_CODES = {
@@ -82,7 +105,7 @@ LANGUAGE_CODES = {
     "ur": "ur",
 }
 
-# Safe gTTS language codes (fallback to 'en' when gTTS doesn't support a rare code)
+# Safe gTTS language codes (fallback when edge-tts or rare codes are unavailable)
 _GTTS_FALLBACK_MAP = {
     "as": "bn",
     "ks": "ur",
@@ -97,6 +120,12 @@ def get_lang_code(language: str) -> str:
     if not language:
         return "en"
     return LANGUAGE_CODES.get(language.strip(), "en")
+
+
+def get_edge_voice(language_or_code: str) -> Optional[str]:
+    """Return the mapped Indian neural edge-tts voice for a language/code, or None."""
+    code = get_lang_code(language_or_code)
+    return EDGE_TTS_VOICES.get(code)
 
 
 def get_tts_lang_code(lang_code: str) -> str:
@@ -160,7 +189,7 @@ def translate_to_english(text: str, language: str) -> Tuple[str, bool]:
 
 
 def _cleanup_old_reports() -> None:
-    """Keep generated report MP3 directory bounded without touching welcome audio."""
+    """Keep generated report MP3 directory bounded without touching cached prompt audio."""
     try:
         reports = sorted(
             (p for p in AUDIO_DIR.glob("*_report*.mp3") if p.is_file()),
@@ -215,7 +244,6 @@ def clean_text_for_tts(text: str) -> str:
             continue
         if _NOTE_LINE_RE.match(line) or _LINK_LABEL_RE.match(line):
             continue
-        # Remove inline trailing note clauses, parenthetical disclaimers, and URLs
         line = _PAREN_NOTE_RE.sub("", line)
         line = _URL_RE.sub("", line)
         line = _INLINE_NOTE_RE.sub("", line)
@@ -229,21 +257,74 @@ def clean_text_for_tts(text: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+async def _edge_tts_save_async(text: str, voice: str, target_path: Path) -> None:
+    import edge_tts
+
+    communicate = edge_tts.Communicate(text=text, voice=voice)
+    await communicate.save(str(target_path))
+
+
+def _synthesize_edge_tts(text: str, voice: str, target_path: Path) -> bool:
+    """Synthesize natural neural audio via edge-tts safely from sync or async contexts."""
+    try:
+        import edge_tts  # noqa: F401
+    except ImportError:
+        logger.warning("edge-tts is not installed; falling back to gTTS.")
+        return False
+
+    try:
+        try:
+            asyncio.get_running_loop()
+            in_loop = True
+        except RuntimeError:
+            in_loop = False
+
+        if in_loop:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(
+                    lambda: asyncio.run(_edge_tts_save_async(text, voice, target_path))
+                ).result(timeout=20)
+        else:
+            asyncio.run(_edge_tts_save_async(text, voice, target_path))
+
+        return target_path.exists() and target_path.stat().st_size > 0
+    except Exception as exc:
+        logger.warning("edge-tts generation failed (voice=%s): %s", voice, exc)
+        if target_path.exists():
+            try:
+                if target_path.stat().st_size == 0:
+                    target_path.unlink()
+            except OSError:
+                pass
+        return False
+
+
+def _synthesize_gtts(text: str, tts_lang: str, target_path: Path) -> bool:
+    """Synthesize fallback MP3 via gTTS."""
+    try:
+        from gtts import gTTS
+    except ImportError:
+        logger.warning("gTTS is not installed; skipping fallback audio generation.")
+        return False
+
+    try:
+        tts = gTTS(text=text, lang=tts_lang, slow=False)
+        tts.save(str(target_path))
+        return target_path.exists() and target_path.stat().st_size > 0
+    except Exception as exc:
+        logger.warning("gTTS generation failed (lang=%s): %s", tts_lang, exc)
+        return False
+
+
 def generate_audio(
     text: str,
     lang_code: str,
     filename: str,
     unique: bool = False,
 ) -> Optional[str]:
-    """Generate an MP3 file in assets/audio and return the filename, or None on failure."""
+    """Generate an MP3 file in assets/audio using edge-tts neural voices with graceful fallback."""
     spoken_text = clean_text_for_tts(text)
     if not spoken_text:
-        return None
-
-    try:
-        from gtts import gTTS
-    except ImportError:
-        logger.warning("gTTS is not installed; skipping audio generation for %s.", filename)
         return None
 
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
@@ -254,26 +335,91 @@ def generate_audio(
     else:
         final_name = filename
 
-    tts_lang = get_tts_lang_code(lang_code)
     target_path = AUDIO_DIR / final_name
-    try:
-        tts = gTTS(text=spoken_text, lang=tts_lang, slow=False)
-        tts.save(str(target_path))
-        if unique:
-            _cleanup_old_reports()
-        return final_name
-    except Exception as exc:
-        logger.warning("TTS generation failed (%s->%s, %s): %s", lang_code, tts_lang, final_name, exc)
-        if tts_lang != "en":
-            try:
-                tts = gTTS(text=spoken_text, lang="en", slow=False)
-                tts.save(str(target_path))
-                if unique:
-                    _cleanup_old_reports()
-                return final_name
-            except Exception as fallback_exc:
-                logger.warning("TTS English fallback failed: %s", fallback_exc)
+    code = get_lang_code(lang_code)
+    edge_voice = EDGE_TTS_VOICES.get(code)
+    tts_lang = get_tts_lang_code(code)
+
+    generated = False
+    if edge_voice:
+        # Primary: natural Indian neural voice via edge-tts
+        generated = _synthesize_edge_tts(spoken_text, edge_voice, target_path)
+        if not generated:
+            # Secondary fallback: gTTS for same language
+            generated = _synthesize_gtts(spoken_text, tts_lang, target_path)
+    else:
+        # Languages without a mapped edge-tts voice: try gTTS native code first
+        generated = _synthesize_gtts(spoken_text, tts_lang, target_path)
+        if not generated:
+            generated = _synthesize_edge_tts(spoken_text, DEFAULT_EDGE_VOICE, target_path)
+
+    if not generated and code != "en":
+        # Final English neural / gTTS fallback
+        generated = _synthesize_edge_tts(spoken_text, DEFAULT_EDGE_VOICE, target_path)
+        if not generated:
+            generated = _synthesize_gtts(spoken_text, "en", target_path)
+
+    if not generated:
         return None
+
+    if unique:
+        _cleanup_old_reports()
+    return final_name
+
+
+def _ensure_cached_prompt_audio(
+    cache_prefix: str,
+    text_en: str,
+    text_kn: str,
+    language: str = "English",
+    pretranslated_text: Optional[str] = None,
+) -> Optional[str]:
+    """Generate and cache a neural prompt clip per language for instant camera playback."""
+    code = get_lang_code(language)
+    filename = f"{cache_prefix}_{code}.mp3"
+    target_path = AUDIO_DIR / filename
+    if target_path.exists() and target_path.stat().st_size > 0:
+        return filename
+
+    if pretranslated_text and pretranslated_text.strip():
+        spoken = pretranslated_text.strip()
+        target_code = code
+    elif code == "kn":
+        spoken = text_kn
+        target_code = "kn"
+    elif code == "en":
+        spoken = text_en
+        target_code = "en"
+    else:
+        translated, ok = translate_text(text_en, source="en", target=code)
+        spoken = translated if ok else text_en
+        target_code = code if ok else "en"
+
+    return generate_audio(text=spoken, lang_code=target_code, filename=filename, unique=False)
+
+
+def ensure_camera_greeting_audio(language: str = "English") -> Optional[str]:
+    """Ensure the natural neural camera greeting prompt exists for the requested language."""
+    return _ensure_cached_prompt_audio(
+        cache_prefix="camera_greet",
+        text_en=CAMERA_GREETING_EN,
+        text_kn=CAMERA_GREETING_KN,
+        language=language,
+    )
+
+
+def ensure_no_crop_audio(
+    language: str = "English",
+    localized_text: Optional[str] = None,
+) -> Optional[str]:
+    """Ensure the neural 'No crop detected' voice prompt exists for the requested language."""
+    return _ensure_cached_prompt_audio(
+        cache_prefix="camera_no_crop",
+        text_en=NO_CROP_PROMPT_EN,
+        text_kn=NO_CROP_PROMPT_KN,
+        language=language,
+        pretranslated_text=localized_text,
+    )
 
 
 def ensure_welcome_audio(language: str = "English") -> Optional[str]:
@@ -288,7 +434,7 @@ def ensure_welcome_audio(language: str = "English") -> Optional[str]:
         lang_code = "en"
 
     target_path = AUDIO_DIR / filename
-    if target_path.exists():
+    if target_path.exists() and target_path.stat().st_size > 0:
         return filename
 
     return generate_audio(text=text, lang_code=lang_code, filename=filename, unique=False)

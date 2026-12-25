@@ -17,7 +17,7 @@ export default function PrivacyPage({ t }) {
         <h2>1. Data We Process</h2>
         <p>
           Queries submitted through Weather, Crop Recommendation, Government Schemes, and AI Advisory
-          are stored locally in your SQLite database (<code>data/farming_app.db</code>) solely to show
+          are stored locally in your SQLite database (<code>database/farming_app.db</code>) solely to show
           your recent query history.
         </p>
         <h2>2. Voice & Microphone Input</h2>

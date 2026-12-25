@@ -28,8 +28,14 @@ logger = logging.getLogger(__name__)
 
 
 def _handle_list_schemes(language: str) -> dict:
+    try:
+        schemes = get_all_schemes(language)
+    except Exception as exc:
+        logger.warning("List schemes failed, falling back to empty list: %s", exc)
+        schemes = []
     return {
-        "schemes": get_all_schemes(language),
+        "success": True,
+        "schemes": schemes,
         "live_portal_url": get_live_portal_url(),
         "live_portal_note": get_live_portal_note(language),
     }
@@ -37,9 +43,16 @@ def _handle_list_schemes(language: str) -> dict:
 
 def _handle_search_scheme(payload: SchemeSearchRequest) -> dict:
     query = payload.query.strip()
-    english_query, _ = translate_to_english(query, payload.language)
-
-    scheme = get_scheme_info(english_query)
+    try:
+        english_query, _ = translate_to_english(query, payload.language)
+        scheme = get_scheme_info(english_query)
+    except Exception as exc:
+        logger.exception("Scheme search error: %s", exc)
+        return StandardResponse(
+            success=False,
+            message=f"Unable to search schemes: {exc}",
+            errors=[str(exc)],
+        ).model_dump()
     if not scheme:
         return StandardResponse(
             success=False,

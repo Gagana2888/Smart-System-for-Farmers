@@ -3,11 +3,15 @@
 from contextlib import closing
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import sqlite3
 from typing import Any, Dict, List, Optional
 
-from backend.config import DATABASE_PATH
+DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "database" / "farming_app.db"
+DATABASE_PATH = Path(os.getenv("DATABASE_PATH", str(DEFAULT_DB_PATH)))
+if not DATABASE_PATH.is_absolute():
+    DATABASE_PATH = Path(__file__).resolve().parents[1] / DATABASE_PATH
 
 
 def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:

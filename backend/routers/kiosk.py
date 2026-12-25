@@ -5,8 +5,13 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from backend.services.speech_service import ensure_welcome_audio
-from backend.services.vision_service import get_detector
+from backend.routers.helpers import parse_json_body
+from backend.schemas import VisionAnalyzeRequest
+from backend.services.speech_service import (
+    ensure_camera_greeting_audio,
+    ensure_welcome_audio,
+)
+from backend.services.vision_service import _decode_base64_image, get_detector
 
 
 def _get_status() -> dict:
@@ -63,10 +68,43 @@ async def kiosk_welcome_audio(request: Request) -> JSONResponse:
     )
 
 
+async def kiosk_greeting_audio(request: Request) -> JSONResponse:
+    """Ensure the neural edge-tts camera greeting MP3 exists and return its audio URL."""
+    language = request.query_params.get("language", "English")
+    filename = await run_in_threadpool(ensure_camera_greeting_audio, language)
+    return JSONResponse(
+        {
+            "audio_filename": filename,
+            "audio_url": f"/api/audio/{filename}" if filename else None,
+        }
+    )
+
+
+def _detect_person_from_b64(image_base64: str) -> dict:
+    frame = _decode_base64_image(image_base64)
+    return get_detector().inspect_snapshot_person(frame)
+
+
+async def kiosk_detect_frame(request: Request) -> JSONResponse:
+    """Detect if a person entered a browser-captured webcam frame with greeting cooldown."""
+    payload, err = await parse_json_body(request, VisionAnalyzeRequest)
+    if err:
+        return err
+    if not payload.image_base64:
+        return JSONResponse({"person_detected": False, "should_greet": False})
+    try:
+        res = await run_in_threadpool(_detect_person_from_b64, payload.image_base64)
+        return JSONResponse(res)
+    except (ValueError, OverflowError) as exc:
+        return JSONResponse({"person_detected": False, "should_greet": False, "error": str(exc)}, status_code=400)
+
+
 routes = [
     Route("/api/kiosk/status", kiosk_status, methods=["GET"]),
     Route("/api/kiosk/start", kiosk_start, methods=["POST"]),
     Route("/api/kiosk/stop", kiosk_stop, methods=["POST"]),
     Route("/api/kiosk/frame", kiosk_frame, methods=["GET"]),
     Route("/api/kiosk/welcome-audio", kiosk_welcome_audio, methods=["POST"]),
+    Route("/api/kiosk/greeting-audio", kiosk_greeting_audio, methods=["POST"]),
+    Route("/api/kiosk/detect-frame", kiosk_detect_frame, methods=["POST"]),
 ]
